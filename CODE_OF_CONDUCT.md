@@ -60,8 +60,10 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement at
-[INSERT CONTACT METHOD].
-All complaints will be reviewed and investigated promptly and fairly.
+Reports may be sent privately to the project maintainers at
+[work@withrana.com](mailto:work@withrana.com). Reports will be reviewed and
+investigated promptly and fairly. Please do not share private or identifying
+details in a public issue.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.

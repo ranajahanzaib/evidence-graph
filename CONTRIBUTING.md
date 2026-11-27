@@ -4,11 +4,11 @@ We welcome contributions of all kinds to improve this project! Here's how you ca
 
 1. **Fork the Repository**: Start by forking the repository to your GitHub account.
 
-2. **Clone Your Fork**: Clone the forked repository to your local machine:
+2. **Clone Your Fork**: Clone the forked repository:
 
    ```bash
-   git clone <repo_url>
-   cd repo_dir
+   git clone https://github.com/ranajahanzaib/evidence-graph.git
+   cd evidence-graph
    ```
 
 3. **Create a Branch**: Create a new branch for your feature or bug fix:
@@ -33,13 +33,15 @@ We welcome contributions of all kinds to improve this project! Here's how you ca
 
 7. **Submit a Pull Request**: Open a pull request from your branch to the main repository's branch. Include a detailed description of your changes and the problem they solve.
 
-8. **Review and Feedback**: Participate in the review process. Make any requested changes, and your contribution will be merged!
+8. **Review and Feedback**: Participate in the review process and address reviewer feedback. Project maintainers decide whether and when to merge contributions.
 
 ### Guidelines
 
 - Ensure your code follows the existing style and conventions.
 - Include tests for any new functionality or bug fixes.
 - Write clear, concise commit messages and pull request descriptions.
+
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
 
 ### Issues
 
