@@ -1,0 +1,45 @@
+services:
+  database:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-evidencegraph}
+      POSTGRES_USER: ${POSTGRES_USER:-evidencegraph}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-evidencegraph_local}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - evidencegraph-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-evidencegraph}:${POSTGRES_PASSWORD:-evidencegraph_local}@database:5432/${POSTGRES_DB:-evidencegraph}
+      WEB_ORIGIN: http://localhost:3000
+      PORT: 8080
+      RUST_LOG: evidencegraph_api=info,tower_http=info
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      EVIDENCEGRAPH_API_URL: http://api:8080
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  evidencegraph-postgres:

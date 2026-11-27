@@ -1,0 +1,13 @@
+.git
+.github
+.next
+node_modules
+**/node_modules
+.venv
+**/.venv
+target
+**/target
+data
+.env
+.env.*
+!.env.example
