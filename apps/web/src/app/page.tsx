@@ -1,0 +1,1112 @@
+"use client";
+
+import type { DirectedGraph } from "graphology";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BarChart3,
+  BookOpen,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  Command,
+  Compass,
+  Database,
+  ExternalLink,
+  FileDown,
+  Filter,
+  GitBranch,
+  LoaderCircle,
+  Moon,
+  Network,
+  Search,
+  Sparkles,
+  Sun,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type Sigma from "sigma";
+import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
+import { ResearchCharts } from "./research-charts";
+
+type Work = {
+  id: string;
+  sourceId?: string;
+  doi: string | null;
+  title: string;
+  year: number | null;
+  type: string | null;
+  providerCitedByCount: number | null;
+  authors: string[];
+  authorEntities?: Array<{ id: string | null; name: string }>;
+  topics?: string[];
+  venue: string | null;
+  openAccess: boolean | null;
+  retracted: boolean | null;
+      referencedWorks: string[];
+  abstract: string | null;
+};
+
+type SearchResponse = {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number | null;
+  works: Work[];
+};
+
+type RelationshipResponse = Pick<
+  SearchResponse,
+  "source" | "retrievedAt" | "datasetReleaseId" | "total" | "works"
+>;
+
+type ExpansionInfo = {
+  total: number;
+  nextOffset: number;
+  loaded: number;
+  source: string;
+};
+
+const suggestions = [
+  "retrieval augmented generation",
+  "protein language models",
+  "CRISPR gene editing",
+];
+const shortId = (id: string) => id.split("/").at(-1) ?? id;
+const doiUrl = (doi: string | null) =>
+  doi ? (doi.startsWith("http") ? doi : `https://doi.org/${doi}`) : null;
+
+async function fetchPublications(searchTerm: string): Promise<SearchResponse> {
+  const result = await fetch(
+    `/api/search?q=${encodeURIComponent(searchTerm)}&limit=24`,
+    { cache: "no-store" },
+  );
+  const body = await result.json();
+  if (!result.ok) throw new Error(body.error ?? "Search failed.");
+  return body as SearchResponse;
+}
+
+function GraphCanvas({
+  works,
+  selectedId,
+  onSelect,
+  dark,
+}: {
+  works: Work[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  dark: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const renderer = useRef<Sigma | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let graph: DirectedGraph | null = null;
+    const mount = async () => {
+      if (!host.current || works.length === 0) return;
+      const [{ default: SigmaRenderer }, { DirectedGraph }] = await Promise.all(
+        [import("sigma"), import("graphology")],
+      );
+      if (cancelled || !host.current) return;
+      graph = new DirectedGraph();
+      const selected = works.find((work) => work.id === selectedId);
+      const neighborIds = new Set(selected?.referencedWorks ?? []);
+      works.forEach((work) => {
+        if (work.referencedWorks.includes(selectedId ?? "")) {
+          neighborIds.add(work.id);
+        }
+      });
+      const neighbors = works
+        .filter((work) => work.id !== selectedId && neighborIds.has(work.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const others = works
+        .filter((work) => work.id !== selectedId && !neighborIds.has(work.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const placeOnRing = (group: Work[], radius: number, phase: number) => {
+        group.forEach((work, index) => {
+          const angle = (index / group.length) * Math.PI * 2 + phase;
+          graph!.addNode(work.id, {
+            x: Math.cos(angle) * radius,
+            y: Math.sin(angle) * radius,
+            size: 2,
+            color: dark ? "#89ad9c" : "#668b81",
+            label: work.title,
+          });
+        });
+      };
+      if (selected) {
+        graph.addNode(selected.id, {
+          x: 0,
+          y: 0,
+          size: 5,
+          color: "#d7774a",
+          label: selected.title,
+        });
+        placeOnRing(neighbors, 175, -Math.PI / 2);
+        placeOnRing(others, 320, -Math.PI / 2);
+      } else {
+        const ordered = [...works].sort((a, b) => a.id.localeCompare(b.id));
+        const radius = ordered.length === 1 ? 0 : 160;
+        ordered.forEach((work, index) => {
+          const angle = (index / ordered.length) * Math.PI * 2 - Math.PI / 2;
+          graph!.addNode(work.id, {
+            x: Math.cos(angle) * radius,
+            y: Math.sin(angle) * radius,
+            size: 2,
+            color: dark ? "#89ad9c" : "#668b81",
+            label: work.title,
+          });
+        });
+      }
+      const edgeAlpha =
+        works.length > 48 ? 0.11 : works.length > 24 ? 0.18 : 0.3;
+      const edgeColor = dark
+        ? `rgba(137, 173, 156, ${edgeAlpha})`
+        : `rgba(66, 105, 94, ${edgeAlpha})`;
+      const ids = new Set(works.map((work) => work.id));
+      works.forEach((work) => {
+        work.referencedWorks.forEach((target) => {
+          if (
+            ids.has(target) &&
+            target !== work.id &&
+            !graph!.hasDirectedEdge(work.id, target)
+          ) {
+            graph!.addDirectedEdge(work.id, target, {
+              size: 0.6,
+              color: edgeColor,
+            });
+          }
+        });
+      });
+      const instance = new SigmaRenderer(graph, host.current, {
+        primitives: {
+          edges: {
+            paths: [pathLine()],
+            extremities: [extremityArrow()],
+            layers: [layerPlain()],
+          },
+        },
+        settings: {
+          renderLabels: true,
+          stagePadding: 38,
+          minCameraRatio: 0.2,
+          maxCameraRatio: 4,
+        },
+        styles: {
+          nodes: {
+            labelColor: dark ? "#d9e3dc" : "#43564f",
+            labelFont: "Arial, sans-serif",
+            labelSize: 11,
+          },
+          edges: [
+            {
+              color: edgeColor,
+              size: 0.6,
+              head: "arrow",
+            },
+          ],
+        },
+      });
+      instance.on("clickNode", ({ node }) => onSelect(node));
+      renderer.current = instance;
+    };
+    void mount();
+    return () => {
+      cancelled = true;
+      renderer.current?.kill();
+      renderer.current = null;
+      graph?.clear();
+    };
+  }, [works, selectedId, onSelect, dark]);
+
+  if (!works.length) {
+    return (
+      <div className="graph-empty">
+        <div className="empty-orbit orbit-one" />
+        <div className="empty-orbit orbit-two" />
+        <div className="empty-orbit orbit-three" />
+        <div className="empty-center">
+          <Network size={21} />
+          <span>
+            Search to map
+            <br />
+            citation links
+          </span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      className="sigma-host"
+      ref={host}
+      aria-label="Citation graph. Select a node to inspect its paper."
+    />
+  );
+}
+
+export default function Home() {
+  const [query, setQuery] = useState("");
+  const [response, setResponse] = useState<SearchResponse | null>(null);
+  const [expandedWorks, setExpandedWorks] = useState<Work[]>([]);
+  const [expansionInfo, setExpansionInfo] = useState<
+    Record<string, ExpansionInfo>
+  >({});
+  const [expanding, setExpanding] = useState<string | null>(null);
+  const [expansionError, setExpansionError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showAbstract, setShowAbstract] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [openAccessOnly, setOpenAccessOnly] = useState(false);
+  const [yearFrom, setYearFrom] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const initialSearch = useRef(
+    typeof window === "undefined" ? "" : window.location.search,
+  );
+  const graphWorks = useMemo(() => {
+    const works = new Map<string, Work>();
+    for (const work of [...(response?.works ?? []), ...expandedWorks]) {
+      works.set(work.id, work);
+    }
+    return [...works.values()];
+  }, [expandedWorks, response]);
+  const selected = graphWorks.find((work) => work.id === selectedId) ?? null;
+  const selectedIsSearchResult = Boolean(
+    response?.works.some((work) => work.id === selectedId),
+  );
+  const visibleWorks = useMemo(() => {
+    if (!response) return [];
+    return graphWorks.filter((work) => {
+      if (openAccessOnly && work.openAccess !== true) return false;
+      if (yearFrom && (work.year === null || work.year < Number(yearFrom)))
+        return false;
+      return true;
+    });
+  }, [response, graphWorks, openAccessOnly, yearFrom]);
+  const citationEdges = useMemo(() => {
+    if (!response) return 0;
+    const ids = new Set(visibleWorks.map((work) => work.id));
+    return visibleWorks.reduce(
+      (sum, work) =>
+        sum +
+        work.referencedWorks.filter((id) => ids.has(id) && id !== work.id)
+          .length,
+      0,
+    );
+  }, [response, visibleWorks]);
+  const linkedPapers = useMemo(() => {
+    if (!selected || !response) return [];
+    const refIds = new Set(selected.referencedWorks);
+    return visibleWorks.filter(
+      (work) =>
+        work.id !== selected.id &&
+        (refIds.has(work.id) || work.referencedWorks.includes(selected.id)),
+    );
+  }, [response, selected, visibleWorks]);
+
+  const runSearch = async (searchTerm = query) => {
+    const normalized = searchTerm.trim();
+    if (normalized.length < 2) {
+      setError(
+        "Enter at least two characters to search the OpenAlex works index.",
+      );
+      input.current?.focus();
+      return;
+    }
+    setQuery(normalized);
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const data = await fetchPublications(normalized);
+      setResponse(data);
+      setExpandedWorks([]);
+      setExpansionInfo({});
+      setExpansionError(null);
+      setSelectedId(data.works[0]?.id ?? null);
+      setShowAbstract(false);
+      setOpenAccessOnly(false);
+      setYearFrom("");
+    } catch (issue) {
+      setError(
+        issue instanceof Error
+          ? issue.message
+          : "Search failed. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        input.current?.focus();
+      }
+      if (event.key === "Escape") input.current?.blur();
+    };
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  const expandRelationships = async (direction: "references" | "citations") => {
+    if (!selected) return;
+    const key = `${selected.id}:${direction}`;
+    const current = expansionInfo[key];
+    const offset = current?.nextOffset ?? 0;
+    if (current && (offset >= current.total || offset >= 200)) return;
+    const limit =
+      direction === "citations"
+        ? 24
+        : Math.min(24, Math.max(1, (current?.total ?? 24) - offset));
+    if (limit <= 0) return;
+    setExpanding(key);
+    setExpansionError(null);
+    try {
+      const params = new URLSearchParams({
+        workId: selected.id,
+        direction,
+        limit: String(limit),
+        offset: String(offset),
+      });
+      if (selected.sourceId) params.set("sourceId", selected.sourceId);
+      const result = await fetch(`/api/relationships?${params}`, {
+        cache: "no-store",
+      });
+      const body = (await result.json()) as
+        RelationshipResponse | { error?: string };
+      if (!result.ok || !("works" in body)) {
+        throw new Error("error" in body ? body.error : undefined);
+      }
+      const knownWorkIds = new Set(graphWorks.map((work) => work.id));
+      const addedCount = body.works.filter(
+        (work) => !knownWorkIds.has(work.id),
+      ).length;
+      setExpandedWorks((previous) => {
+        const byId = new Map(previous.map((work) => [work.id, work]));
+        for (const work of body.works) byId.set(work.id, work);
+        return [...byId.values()];
+      });
+      setExpansionInfo((previous) => ({
+        ...previous,
+        [key]: {
+          total: body.total ?? 0,
+          nextOffset: offset + limit,
+          loaded: (previous[key]?.loaded ?? 0) + body.works.length,
+          source: body.source,
+        },
+      }));
+      setNotice(
+        addedCount
+          ? `Added ${addedCount} ${direction === "references" ? "referenced works" : "citing works"} to the graph.`
+          : `No new works were added from this ${direction} page.`,
+      );
+      window.setTimeout(() => setNotice(null), 2600);
+    } catch (issue) {
+      setExpansionError(
+        issue instanceof Error
+          ? issue.message
+          : "This citation neighborhood could not be loaded.",
+      );
+    } finally {
+      setExpanding(null);
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(initialSearch.current);
+    const initialQuery = params.get("q")?.trim();
+    const requestedWork = params.get("work");
+    if (!initialQuery || initialQuery.length < 2) return;
+    setQuery(initialQuery);
+    setLoading(true);
+    void fetchPublications(initialQuery)
+      .then((data) => {
+        setResponse(data);
+        const requested = data.works.find(
+          (work) =>
+            work.id === requestedWork || shortId(work.id) === requestedWork,
+        );
+        setSelectedId(requested?.id ?? data.works[0]?.id ?? null);
+      })
+      .catch((issue: unknown) => {
+        setError(
+          issue instanceof Error
+            ? issue.message
+            : "Search failed. Please try again.",
+        );
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const exportResults = () => {
+    const records = visibleWorks.length ? visibleWorks : response?.works ?? [];
+    if (!records.length) return;
+    const fields = ["title", "year", "doi", "authors", "venue", "openalex_id"];
+    const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
+    const rows = records.map((work) =>
+      [
+        work.title,
+        work.year ?? "",
+        work.doi ?? "",
+        work.authors.join("; "),
+        work.venue ?? "",
+        work.id,
+      ]
+        .map((value) => quote(String(value)))
+        .join(","),
+    );
+    const file = new Blob([[fields.join(","), ...rows].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "evidencegraph-openalex-search.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const copyLink = async () => {
+    if (!selected) return;
+    const link = `${window.location.origin}/?work=${encodeURIComponent(selected.id)}&q=${encodeURIComponent(query)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setNotice("Share link copied");
+    } catch {
+      setNotice(`Clipboard unavailable. Share this URL: ${link}`);
+    }
+    window.setTimeout(() => setNotice(null), 2600);
+  };
+
+  return (
+    <main className={`app-shell ${dark ? "theme-dark" : ""}`}>
+      <aside className="sidebar">
+        <a className="brand" href="#top" aria-label="EvidenceGraph home">
+          <span className="brand-mark">
+            <Network size={19} strokeWidth={1.8} />
+          </span>
+          <span>
+            evidence<span className="brand-light">graph</span>
+          </span>
+          <span className="brand-beta">BETA</span>
+        </a>
+        <div className="sidebar-label">WORKSPACE</div>
+        <nav className="side-nav" aria-label="Workspace navigation">
+          <a className="nav-item active" href="#explorer">
+            <GitBranch size={17} />
+            <span>Citation explorer</span>
+            <span className="nav-live" />
+          </a>
+          <a className="nav-item" href="#results">
+            <Search size={17} />
+            <span>Publication search</span>
+          </a>
+          <a className="nav-item" href="#explorer">
+            <BarChart3 size={17} />
+            <span>Research charts</span>
+          </a>
+        </nav>
+        <div className="side-divider" />
+        <div className="sidebar-label">YOUR LIBRARY</div>
+        <div className="library-empty">
+          <span className="library-icon">
+            <BookOpen size={16} />
+          </span>
+          <span>
+            <strong>No collections yet</strong>
+            <small>Workspace saving is not connected</small>
+          </span>
+        </div>
+        <div className="sidebar-bottom">
+          <div className="release-card">
+            <div className="release-head">
+              <span className="release-dot" />
+              <span>
+                {response?.datasetReleaseId ? "INDEXED RELEASE" : "LIVE SOURCE"}
+              </span>
+            </div>
+            <strong>
+              {response?.datasetReleaseId
+                ? "EvidenceGraph release"
+                : "OpenAlex Works"}
+            </strong>
+            <small>
+              {response?.datasetReleaseId ??
+                "On-demand search · no local release"}
+            </small>
+            <a href="https://openalex.org" target="_blank" rel="noreferrer">
+              About the index <ExternalLink size={12} />
+            </a>
+          </div>
+          <button
+            className="help-link"
+            type="button"
+            onClick={() =>
+              setNotice(
+                "EvidenceGraph keeps citation links distinct from semantic similarity. Citation counts come from the provider and are not measures of research quality.",
+              )
+            }
+          >
+            <CircleHelp size={16} />
+            <span>About the evidence</span>
+          </button>
+        </div>
+      </aside>
+
+      <section className="main-column" id="top">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <span className="crumb-slash">/</span>
+            <strong>Citation explorer</strong>
+          </div>
+          <div className="top-actions">
+            <div className="source-status">
+              <span className="status-pulse" />
+              OpenAlex source
+            </div>
+            <button
+              className="theme-toggle"
+              aria-label={`Switch to ${dark ? "light" : "dark"} theme`}
+              title={`Switch to ${dark ? "light" : "dark"} theme`}
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+          </div>
+        </header>
+        <div className="workspace-content">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">
+                <Compass size={13} /> RESEARCH WORKSPACE <span>·</span>{" "}
+                <span className="eyebrow-muted">LIVE PROVIDER SEARCH</span>
+              </div>
+              <h1>Follow the evidence.</h1>
+              <p>Explore the connections behind scientific knowledge.</p>
+            </div>
+            <button
+              className="export-button"
+              disabled={!response?.works.length}
+              onClick={exportResults}
+            >
+              <FileDown size={15} />
+              Export results
+            </button>
+          </div>
+
+          <section
+            className="search-block"
+            aria-label="Search scientific publications"
+          >
+            <div
+              className={`search-field ${error && !response ? "field-error" : ""}`}
+            >
+              <Search size={19} />
+              <input
+                ref={input}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && void runSearch()}
+                placeholder="Search papers, topics, authors, or DOI…"
+                aria-label="Search papers, topics, authors, or DOI"
+              />
+              <span className="keyboard-hint">
+                <Command size={11} /> K
+              </span>
+              <button
+                className="search-submit"
+                onClick={() => void runSearch()}
+                disabled={loading}
+              >
+                {loading ? (
+                  <LoaderCircle className="spin" size={17} />
+                ) : (
+                  <>
+                    Explore <ArrowUpRight size={15} />
+                  </>
+                )}
+              </button>
+            </div>
+            <div className="search-under">
+              <span>Try a topic</span>
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  onClick={() => void runSearch(suggestion)}
+                >
+                  {suggestion}
+                  <ArrowUpRight size={11} />
+                </button>
+              ))}
+            </div>
+            {error && (
+              <p className="inline-error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+
+          <div className="workspace-grid" id="explorer">
+            <section className="panel graph-panel">
+              <div className="panel-head">
+                <div>
+                  <div className="panel-kicker">
+                    <span className="tiny-green-dot" /> DATA VIEWS
+                  </div>
+                  <h2>Research visualizations</h2>
+                </div>
+                <span className="graph-scope">
+                  {visibleWorks.length} visible
+                </span>
+              </div>
+              <ResearchCharts
+                works={visibleWorks}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                renderNetwork={() => (
+                  <>
+                  <div className="graph-wrap">
+                    <GraphCanvas
+                      works={visibleWorks}
+                      selectedId={selectedId}
+                      onSelect={setSelectedId}
+                      dark={dark}
+                    />
+                    {response && (
+                      <div className="graph-counter">
+                        <span>{visibleWorks.length} papers</span>
+                        <i /> <span>{citationEdges} observed links</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="graph-legend">
+                    <span><i className="legend-node selected" />Selected work</span>
+                    <span><i className="legend-node" />Loaded work</span>
+                    <span><i className="legend-edge" />Observed citation</span>
+                    <button type="button" onClick={() => setNotice("Directed links come from OpenAlex reference records among loaded works. Missing links do not establish that no citation exists.")}>
+                      <CircleHelp size={13} />How to read
+                    </button>
+                  </div>
+                  <div className="graph-note">
+                    <span className="note-bar" />
+                    <p>{response ? `${citationEdges} directed citation links connect ${visibleWorks.length} visible works.` : "Citation edges appear when OpenAlex reports references between loaded works."} <button type="button" onClick={() => setNotice("Provider-reported citation counts and observed graph edges describe index coverage. They do not measure correctness, quality, or importance.")}>Evidence limits</button></p>
+                  </div>
+                  </>
+                )}
+              />
+            </section>
+
+            <aside className="panel inspector-panel">
+              <div className="inspector-top">
+                <div className="panel-kicker">WORK INSPECTOR</div>
+                {selected && selectedIsSearchResult && (
+                  <button
+                    className="share-button"
+                    onClick={() => void copyLink()}
+                  >
+                    <ExternalLink size={13} />
+                    Share
+                  </button>
+                )}
+              </div>
+              {selected ? (
+                <>
+                  <div className="work-tags">
+                    <span className="tag-type">
+                      {selected.type?.replaceAll("_", " ") ?? "Work"}
+                    </span>
+                    {selected.openAccess === true && (
+                      <span className="tag-open">OPEN ACCESS</span>
+                    )}
+                    {selected.retracted === true && (
+                      <span className="tag-retracted">RETRACTED</span>
+                    )}
+                  </div>
+                  <h2 className="work-title">{selected.title}</h2>
+                  <div className="work-meta">
+                    {selected.year ?? "Year unavailable"}
+                    {selected.venue ? (
+                      <>
+                        <span>·</span>
+                        {selected.venue}
+                      </>
+                    ) : null}
+                  </div>
+                  <p className="work-authors">
+                    {selected.authors.slice(0, 4).join(", ")}
+                    {selected.authors.length > 4
+                      ? ` +${selected.authors.length - 4}`
+                      : ""}
+                  </p>
+                  <div className="citation-stat">
+                    <div className="citation-stat-icon">
+                      <ArrowDownLeft size={16} />
+                    </div>
+                    <div>
+                      <strong>
+                        {selected.providerCitedByCount?.toLocaleString() ?? "—"}
+                      </strong>
+                      <span>Provider-reported citations</span>
+                    </div>
+                    <button
+                      title="Provider count is not the number of citation edges displayed here"
+                      onClick={() =>
+                        setNotice(
+                          "This total is reported by OpenAlex. It may include citing works outside the current results and does not indicate scientific reliability.",
+                        )
+                      }
+                    >
+                      <CircleHelp size={14} />
+                    </button>
+                  </div>
+                  {selected.abstract && (
+                    <div className="abstract-block">
+                      <div className="detail-label">
+                        ABSTRACT{" "}
+                        <button onClick={() => setShowAbstract(!showAbstract)}>
+                          {showAbstract ? "Collapse" : "Read more"}
+                          <ChevronDown
+                            size={13}
+                            className={showAbstract ? "rotate" : ""}
+                          />
+                        </button>
+                      </div>
+                      <p
+                        className={
+                          showAbstract
+                            ? "abstract-text expanded"
+                            : "abstract-text"
+                        }
+                      >
+                        {selected.abstract}
+                      </p>
+                    </div>
+                  )}
+                  <section
+                    className="network-expansion"
+                    aria-label="Expand citation network"
+                  >
+                    <div className="detail-label">EXPAND CITATION NETWORK</div>
+                    <div className="expansion-actions">
+                      {(["references", "citations"] as const).map(
+                        (direction) => {
+                          const key = `${selected.id}:${direction}`;
+                          const info = expansionInfo[key];
+                          const hasMore =
+                            !info ||
+                            (info.nextOffset < info.total &&
+                              info.nextOffset < 200);
+                          const referenceCount =
+                            direction === "references"
+                              ? selected.referencedWorks.length
+                              : null;
+                          return (
+                            <button
+                              key={direction}
+                              type="button"
+                              disabled={
+                                expanding !== null ||
+                                (direction === "references" &&
+                                  referenceCount === 0) ||
+                                !hasMore
+                              }
+                              onClick={() =>
+                                void expandRelationships(direction)
+                              }
+                            >
+                              {expanding === key ? (
+                                <LoaderCircle className="spin" size={13} />
+                              ) : null}
+                              {info
+                                ? `${hasMore ? "Load more" : "Loaded"} ${direction === "references" ? "references" : "citing works"} · ${info.loaded} of ${info.total}`
+                                : direction === "references"
+                                  ? `Expand references · ${referenceCount} reported`
+                                  : "Expand citing works"}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                    <p>
+                      {expansionError ??
+                        "Loads up to 24 works per step from the active source. Provider totals are not graph edges until records are returned; missing records can reflect source coverage."}
+                    </p>
+                  </section>
+                  <div className="connected-block">
+                    <div className="detail-label">
+                      LINKED IN THIS GRAPH <span>{linkedPapers.length}</span>
+                    </div>
+                    {linkedPapers.length ? (
+                      <div className="linked-list">
+                        {linkedPapers.slice(0, 4).map((paper) => (
+                          <button
+                            key={paper.id}
+                            onClick={() => setSelectedId(paper.id)}
+                          >
+                            <span className="linked-line">
+                              <i />
+                              {selected.referencedWorks.includes(paper.id)
+                                ? "References"
+                                : "Cited by"}
+                            </span>
+                            <strong>{paper.title}</strong>
+                            <small>{paper.year ?? "Year unavailable"}</small>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="no-links">
+                        No citation links to other visible results. The broader
+                        index may contain additional relationships.
+                      </p>
+                    )}
+                  </div>
+                  <div className="inspector-footer">
+                    <a
+                      href={
+                        doiUrl(selected.doi) ?? selected.sourceId ?? selected.id
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open source record <ExternalLink size={13} />
+                    </a>
+                    <span>{shortId(selected.id)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="inspector-empty">
+                  <div className="inspector-empty-icon">
+                    <BookOpen size={19} />
+                  </div>
+                  <strong>Select a publication</strong>
+                  <p>
+                    Choose a search result or graph node to inspect its
+                    metadata, abstract, and observed citation links.
+                  </p>
+                </div>
+              )}
+            </aside>
+          </div>
+
+          <section className="panel results-panel" id="results">
+            <div className="results-header">
+              <div>
+                <div className="panel-kicker">PUBLICATIONS</div>
+                <h2>
+                  {response
+                    ? `Results for “${query}”`
+                    : "Start with a question"}
+                </h2>
+              </div>
+              {response && (
+                <div className="results-actions">
+                  <span>
+                    {response.total === null
+                      ? "Total unknown"
+                      : `${response.total.toLocaleString()} indexed matches`}
+                  </span>
+                  <button
+                    aria-expanded={showFilters}
+                    onClick={() => setShowFilters(!showFilters)}
+                  >
+                    <Filter size={14} />
+                    Filters
+                  </button>
+                </div>
+              )}
+            </div>
+            {showFilters && response && (
+              <div className="filter-bar">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={openAccessOnly}
+                    onChange={(event) =>
+                      setOpenAccessOnly(event.target.checked)
+                    }
+                  />{" "}
+                  Open access only
+                </label>
+                <label>
+                  From year{" "}
+                  <input
+                    className="year-filter"
+                    type="number"
+                    min="1600"
+                    max={new Date().getFullYear()}
+                    value={yearFrom}
+                    onChange={(event) => setYearFrom(event.target.value)}
+                    placeholder="Any"
+                  />
+                </label>
+                <span>
+                  {visibleWorks.length} of {response.works.length} returned
+                  works
+                </span>
+                {(openAccessOnly || yearFrom) && (
+                  <button
+                    className="clear-filters"
+                    onClick={() => {
+                      setOpenAccessOnly(false);
+                      setYearFrom("");
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+            {loading ? (
+              <div className="loading-state">
+                <LoaderCircle className="spin" size={20} />
+                <span>Searching OpenAlex records…</span>
+              </div>
+            ) : response?.works.length && visibleWorks.length ? (
+              <div className="result-list">
+                {visibleWorks.map((work, index) => (
+                  <button
+                    key={work.id}
+                    className={`result-row ${selectedId === work.id ? "selected" : ""}`}
+                    onClick={() => setSelectedId(work.id)}
+                  >
+                    <span className="result-index">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="result-copy">
+                      <strong>{work.title}</strong>
+                      <span>
+                        {work.authors.slice(0, 3).join(", ") ||
+                          "Author information unavailable"}
+                        {work.authors.length > 3 ? " et al." : ""}
+                        {work.venue ? (
+                          <>
+                            <i>·</i>
+                            {work.venue}
+                          </>
+                        ) : null}
+                      </span>
+                      <small>
+                        {work.year ?? "Year unavailable"} <i>·</i>{" "}
+                        {work.type?.replaceAll("_", " ") ?? "Type unavailable"}
+                        {work.doi ? (
+                          <>
+                            <i>·</i> DOI{" "}
+                            {work.doi.replace("https://doi.org/", "")}
+                          </>
+                        ) : null}
+                      </small>
+                    </span>
+                    <span className="result-count">
+                      <strong>
+                        {work.providerCitedByCount?.toLocaleString() ?? "—"}
+                      </strong>
+                      <small>cited by¹</small>
+                    </span>
+                    <ArrowUpRight className="result-arrow" size={15} />
+                  </button>
+                ))}
+              </div>
+            ) : response?.works.length ? (
+              <div className="empty-results">
+                <Filter size={20} />
+                <strong>No works match these filters</strong>
+                <p>Clear the filters or choose a broader year.</p>
+              </div>
+            ) : response ? (
+              <div className="empty-results">
+                <Search size={22} />
+                <strong>No matching publications</strong>
+                <p>Try a broader phrase, author name, or DOI.</p>
+              </div>
+            ) : (
+              <div className="welcome-state">
+                <div className="welcome-mark">
+                  <Sparkles size={19} />
+                </div>
+                <div>
+                  <strong>Your next literature review starts here.</strong>
+                  <p>
+                    Search the OpenAlex works index to explore publication
+                    metadata and citation links. The graph only draws
+                    relationships confirmed by indexed records.
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    input.current?.focus();
+                    document
+                      .getElementById("top")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  Search papers <ArrowUpRight size={14} />
+                </button>
+              </div>
+            )}
+            <div className="results-footnote">
+              <span>
+                ¹ Citation totals are provider-reported. They are not the number
+                of links in this graph and do not indicate research quality.
+              </span>
+              <span>
+                Source: OpenAlex <ExternalLink size={11} />
+              </span>
+            </div>
+          </section>
+
+          <section className="provenance-strip">
+            <div className="provenance-icon">
+              <Database size={16} />
+            </div>
+            <div>
+              <strong>Evidence, with its limits.</strong>
+              <span>
+                {response
+                  ? `Retrieved ${new Date(response.retrievedAt).toLocaleString()} from ${response.source}. ${response.datasetReleaseId ? `Indexed release ${response.datasetReleaseId}.` : "The graph includes search results and explicitly expanded works."} Semantic embeddings are not connected.`
+                  : "Metadata and citation links are fetched live from OpenAlex when you search."}
+              </span>
+            </div>
+            <a
+              href="https://help.openalex.org/data/works/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Data methodology <ExternalLink size={12} />
+            </a>
+          </section>
+          <footer className="page-footer">
+            <span>
+              EvidenceGraph <i>·</i> Explore the connections behind scientific
+              knowledge.
+            </span>
+            <span>
+              Data: OpenAlex <i>·</i> Citation frequency is not scientific
+              validity.
+            </span>
+          </footer>
+        </div>
+      </section>
+      {notice && (
+        <div className="toast" role="status">
+          <Check size={15} />
+          {notice}
+          <button
+            aria-label="Dismiss notification"
+            onClick={() => setNotice(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
