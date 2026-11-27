@@ -1,0 +1,32 @@
+[project]
+name = "evidencegraph-pipeline"
+version = "0.1.0"
+description = "Acquire, normalize, and publish OpenAlex scholarly metadata for EvidenceGraph."
+readme = "README.md"
+authors = [
+    { name = "ranajahanzaib", email = "work@withrana.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "httpx>=0.28.1",
+    "polars>=2.2.0",
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
+    "pydantic>=2.14.4",
+    "rich>=15.0.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+evidencegraph-pipeline = "evidencegraph_pipeline:main"
+
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

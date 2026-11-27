@@ -72,5 +72,23 @@ yarn-error.log*
 
 # Python
 venv
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+data/raw/
+data/staging/
+data/processed/
+data/embeddings/
+data/graphs/
+data/manifests/
 
 PLAN.md
+
+.local/
+
+.pnpm-store
+
+IMPLEMENTATION_PLAN.md
+
+PROGRESS.md

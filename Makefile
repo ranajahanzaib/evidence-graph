@@ -1,0 +1,52 @@
+.PHONY: setup dev api migrate ingest publish lint typecheck test format build compose-up compose-down
+
+setup:
+	 pnpm install --frozen-lockfile
+	 uv sync --project pipelines --locked
+	 cargo build --locked --workspace
+
+dev:
+	 set -a; [ ! -f .env ] || . ./.env; set +a; pnpm --filter web dev
+
+api:
+	 set -a; [ ! -f .env ] || . ./.env; set +a; cargo run --locked -p evidencegraph-api
+
+migrate:
+	 set -a; [ ! -f .env ] || . ./.env; set +a; EVIDENCEGRAPH_MIGRATE_ONLY=1 cargo run --locked -p evidencegraph-api
+
+ingest:
+	 @test -n "$(QUERY)" || { echo 'Set QUERY="your OpenAlex search"'; exit 2; }
+	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline openalex-search --query "$(QUERY)" $(ARGS)
+
+publish:
+	 @test -n "$(INPUT)" || { echo 'Set INPUT=path/to/acquisition'; exit 2; }
+	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline publish-openalex --input "$(INPUT)"
+
+lint:
+	 pnpm --filter web lint
+	 cargo clippy --locked --workspace --all-targets -- -D warnings
+	 uv run --project pipelines ruff check pipelines/src pipelines/tests
+
+typecheck:
+	 pnpm --filter web exec tsc --noEmit
+
+test:
+	 pnpm --filter web lint
+	 pnpm --filter web exec tsc --noEmit
+	 cargo test --locked --workspace
+	 uv run --project pipelines pytest
+
+format:
+	 pnpm exec prettier --write 'apps/web/src/**/*.{ts,tsx,css}'
+	 cargo fmt --all
+	 uv run --project pipelines ruff format pipelines/src pipelines/tests
+
+build:
+	 pnpm --filter web build
+	 cargo build --locked --workspace --release
+
+compose-up:
+	 docker compose up --build
+
+compose-down:
+	 docker compose down
