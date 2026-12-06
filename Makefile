@@ -6,7 +6,7 @@ setup:
 	 cargo build --locked --workspace
 
 dev:
-	 set -a; [ ! -f .env ] || . ./.env; set +a; pnpm --filter web dev
+	 pnpm preview
 
 api:
 	 set -a; [ ! -f .env ] || . ./.env; set +a; cargo run --locked -p evidencegraph-api

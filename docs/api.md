@@ -15,7 +15,7 @@
 - A successful response includes retrieval time, active published release ID when available, total matching indexed works, and returned works.
 - Each work reports its internal ID, OpenAlex source ID when present, DOI, metadata, provider citation count, resolved reference targets, and abstract.
 
-The web route `GET /api/search` uses OpenAlex live by default and proxies to this API when `EVIDENCEGRAPH_API_URL` is configured. The full OpenAPI specification, broader REST family, authentication, and public rate controls are not implemented.
+The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The full OpenAPI specification, broader REST family, authentication, and public rate controls are not implemented.
 
 ## One-hop relationship expansion
 
@@ -27,4 +27,4 @@ The web route `GET /api/search` uses OpenAlex live by default and proxies to thi
 - `total` counts relationships present in the indexed database, not the provider's global cited-by count.
 - Returns work metadata and the active published release identifier. It does not download a complete neighborhood or traverse multiple hops.
 
-The web route `GET /api/relationships` proxies to the Rust endpoint when indexed mode is configured. Otherwise it uses the selected OpenAlex work's `referenced_works` identifiers or the OpenAlex `cites` filter, returning at most 24 records per expansion step. Live pagination is capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.
+The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. If it is unavailable, the route uses the selected OpenAlex work's `referenced_works` identifiers or the OpenAlex `cites` filter, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.

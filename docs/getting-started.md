@@ -8,7 +8,7 @@ make setup
 make dev
 ```
 
-The web app runs at `http://localhost:3000`. Search requests reach OpenAlex from the Next.js server. A basic one-page search can run without an API key.
+The static-export workspace and Worker proxy run at `http://localhost:8787` using `pnpm preview` (also `make dev`). Search requests reach OpenAlex through `worker/index.ts`; a basic search works without an API key. Copy `.dev.vars.example` to `.dev.vars` to configure optional Worker variables locally.
 
 ## PostgreSQL and indexed search
 
@@ -18,7 +18,7 @@ docker compose up --build database api
 
 The API listens on `http://localhost:8080`. It runs the committed SQL migration when it starts. `GET /health` checks process status; `GET /ready` checks database connectivity. Search uses PostgreSQL's full-text index.
 
-To point the web app at the indexed API, set `EVIDENCEGRAPH_API_URL=http://localhost:8080` in `.env` and restart `make dev`.
+To point the Worker at the indexed API, set `EVIDENCEGRAPH_API_URL=http://localhost:8080` in `.dev.vars` and restart `pnpm preview`. If Axum or Postgres is unavailable, the Worker falls back to the live OpenAlex path when the selected work has an OpenAlex ID.
 
 ## Acquire and publish OpenAlex records
 

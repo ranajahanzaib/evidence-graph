@@ -3,9 +3,14 @@
   "private": true,
   "packageManager": "pnpm@10.6.3",
   "scripts": {
-    "dev": "pnpm --filter web dev",
+    "dev": "pnpm preview",
     "build": "pnpm --filter web build",
     "lint": "pnpm --filter web lint",
-    "typecheck": "pnpm --filter web exec tsc --noEmit"
+    "typecheck": "pnpm --filter web exec tsc --noEmit",
+    "preview": "pnpm build && wrangler dev",
+    "deploy": "pnpm build && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
   }
 }

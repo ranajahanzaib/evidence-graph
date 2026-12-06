@@ -1,0 +1,6 @@
+# Optional OpenAlex contact/authentication settings. Leave blank for the public API.
+OPENALEX_API_KEY=
+OPENALEX_MAILTO=
+
+# Optional external Axum API. Leave blank to use live OpenAlex directly.
+EVIDENCEGRAPH_API_URL=

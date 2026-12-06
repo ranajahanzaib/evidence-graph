@@ -1,0 +1,288 @@
+interface Env {
+  OPENALEX_API_KEY?: string;
+  OPENALEX_MAILTO?: string;
+  EVIDENCEGRAPH_API_URL?: string;
+  ASSETS: { fetch(request: Request): Promise<Response> };
+}
+
+interface OpenAlexWork {
+  id: string;
+  doi: string | null;
+  title: string | null;
+  publication_year: number | null;
+  type: string | null;
+  cited_by_count: number | null;
+  authorships?: Array<{
+    author?: { id?: string | null; display_name?: string | null };
+  }>;
+  topics?: Array<{ display_name?: string | null }>;
+  primary_location?: {
+    source?: { display_name?: string | null } | null;
+  } | null;
+  open_access?: { is_oa?: boolean | null } | null;
+  is_retracted?: boolean | null;
+  referenced_works?: string[];
+  abstract_inverted_index?: Record<string, number[]> | null;
+}
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "public, max-age=60, s-maxage=300" },
+  });
+}
+
+function error(message: string, status: number) {
+  return json({ error: message }, status);
+}
+
+function recoverAbstract(index: Record<string, number[]> | null | undefined) {
+  if (!index) return null;
+  const words: string[] = [];
+  for (const [word, positions] of Object.entries(index)) {
+    for (const position of positions) words[position] = word;
+  }
+  return words.filter(Boolean).join(" ").trim() || null;
+}
+
+function mapWork(work: OpenAlexWork) {
+  return {
+    id: work.id,
+    sourceId: work.id,
+    doi: work.doi,
+    title: work.title ?? "Untitled work",
+    year: work.publication_year,
+    type: work.type,
+    providerCitedByCount: work.cited_by_count,
+    authors: (work.authorships ?? [])
+      .map((item) => item.author?.display_name)
+      .filter((name): name is string => Boolean(name)),
+    authorEntities: (work.authorships ?? []).flatMap((item) =>
+      item.author?.display_name
+        ? [{ id: item.author.id ?? null, name: item.author.display_name }]
+        : [],
+    ),
+    topics: (work.topics ?? [])
+      .map((topic) => topic.display_name)
+      .filter((name): name is string => Boolean(name)),
+    venue: work.primary_location?.source?.display_name ?? null,
+    openAccess: work.open_access?.is_oa ?? null,
+    retracted: work.is_retracted ?? null,
+    referencedWorks: work.referenced_works ?? [],
+    abstract: recoverAbstract(work.abstract_inverted_index),
+  };
+}
+
+function workId(value: string | null) {
+  if (!value) return null;
+  return (
+    value.match(/(?:^|\/)(?:works\/)?(W\d+)\/?$/i)?.[1].toUpperCase() ?? null
+  );
+}
+
+function openAlexUrl(path: string, env: Env, values: Record<string, string>) {
+  const url = new URL(`https://api.openalex.org${path}`);
+  for (const [key, value] of Object.entries(values))
+    url.searchParams.set(key, value);
+  if (env.OPENALEX_API_KEY)
+    url.searchParams.set("api_key", env.OPENALEX_API_KEY);
+  if (env.OPENALEX_MAILTO) url.searchParams.set("mailto", env.OPENALEX_MAILTO);
+  return url;
+}
+
+async function fetchOpenAlex(url: URL) {
+  return fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+  });
+}
+
+async function search(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const query = params.get("q")?.trim() ?? "";
+  const limit = Number(params.get("limit") ?? 24);
+  if (
+    query.length < 2 ||
+    query.length > 240 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 50
+  ) {
+    return error(
+      "Enter a search of 2–240 characters and use a result limit from 1 to 50.",
+      400,
+    );
+  }
+  const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
+  if (apiBase) {
+    try {
+      const response = await fetch(
+        `${apiBase}/api/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+        {
+          signal: AbortSignal.timeout(12_000),
+        },
+      );
+      if (response.ok) return json(await response.json());
+    } catch {
+      // The indexed API is optional; continue with the live OpenAlex path.
+    }
+  }
+  try {
+    const response = await fetchOpenAlex(
+      openAlexUrl("/works", env, {
+        search: query,
+        per_page: String(limit),
+        select:
+          "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index",
+      }),
+    );
+    if (!response.ok)
+      return error(
+        `OpenAlex could not complete this search (HTTP ${response.status}). Try again shortly.`,
+        502,
+      );
+    const payload = (await response.json()) as {
+      meta?: { count?: number };
+      results?: OpenAlexWork[];
+    };
+    return json({
+      source: "OpenAlex",
+      retrievedAt: new Date().toISOString(),
+      datasetReleaseId: null,
+      total: payload.meta?.count ?? null,
+      works: (payload.results ?? []).map(mapWork),
+    });
+  } catch {
+    return error(
+      "OpenAlex is unavailable right now. Your search has not been saved; please retry.",
+      502,
+    );
+  }
+}
+
+async function relationships(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const rawWorkId = params.get("workId")?.trim() ?? "";
+  const id = workId(params.get("sourceId")) ?? workId(rawWorkId);
+  const direction = params.get("direction");
+  const limit = Number(params.get("limit") ?? 24);
+  const offset = Number(params.get("offset") ?? 0);
+  const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
+  if (
+    (!rawWorkId && !params.get("sourceId")) ||
+    (!id && !apiBase) ||
+    (direction !== "references" && direction !== "citations") ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 50 ||
+    !Number.isInteger(offset) ||
+    offset < 0 ||
+    offset > 200
+  ) {
+    return error(
+      "Provide an OpenAlex work, direction (references or citations), limit (1–50), and offset (0–200).",
+      400,
+    );
+  }
+
+  if (apiBase) {
+    try {
+      const indexedId = rawWorkId || id || "";
+      const response = await fetch(
+        `${apiBase}/api/v1/works/${encodeURIComponent(indexedId)}/relationships?direction=${direction}&limit=${limit}&offset=${offset}`,
+        { signal: AbortSignal.timeout(12_000) },
+      );
+      if (response.ok) return json(await response.json());
+    } catch {
+      // The indexed API is optional; continue with the live OpenAlex path.
+    }
+  }
+
+  if (!id)
+    return error(
+      "The indexed API is unavailable and this work has no OpenAlex identifier to use for live expansion.",
+      422,
+    );
+
+  try {
+    let total = 0;
+    let works: OpenAlexWork[] = [];
+    const select =
+      "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index";
+    if (direction === "references") {
+      const sourceResponse = await fetchOpenAlex(
+        openAlexUrl(`/works/${id}`, env, { select: "id,referenced_works" }),
+      );
+      if (!sourceResponse.ok) throw new Error("OpenAlex work lookup failed");
+      const source = (await sourceResponse.json()) as {
+        referenced_works?: string[];
+      };
+      const ids = (source.referenced_works ?? [])
+        .slice(offset, offset + limit)
+        .map((value) => workId(value))
+        .filter((value): value is string => Boolean(value));
+      total = (source.referenced_works ?? []).length;
+      if (ids.length) {
+        const response = await fetchOpenAlex(
+          openAlexUrl("/works", env, {
+            filter: `openalex_id:${ids.join("|")}`,
+            per_page: String(ids.length),
+            select,
+          }),
+        );
+        if (!response.ok) throw new Error("OpenAlex references lookup failed");
+        const payload = (await response.json()) as { results?: OpenAlexWork[] };
+        const byId = new Map(
+          (payload.results ?? []).map((work) => [work.id, work]),
+        );
+        works = ids
+          .map((value) => byId.get(`https://openalex.org/${value}`))
+          .filter((work): work is OpenAlexWork => Boolean(work));
+      }
+    } else {
+      const response = await fetchOpenAlex(
+        openAlexUrl("/works", env, {
+          filter: `cites:${id}`,
+          page: String(Math.floor(offset / 24) + 1),
+          per_page: String(limit),
+          select,
+        }),
+      );
+      if (!response.ok) throw new Error("OpenAlex citations lookup failed");
+      const payload = (await response.json()) as {
+        meta?: { count?: number };
+        results?: OpenAlexWork[];
+      };
+      total = payload.meta?.count ?? 0;
+      works = payload.results ?? [];
+    }
+    return json({
+      source: "OpenAlex",
+      retrievedAt: new Date().toISOString(),
+      datasetReleaseId: null,
+      total,
+      works: works.map(mapWork),
+    });
+  } catch {
+    return error(
+      "OpenAlex could not load this citation neighborhood. Please retry.",
+      502,
+    );
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/search") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return search(request, env);
+    }
+    if (url.pathname === "/api/relationships") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return relationships(request, env);
+    }
+    if (url.pathname.startsWith("/api/")) return error("Not found.", 404);
+    return env.ASSETS.fetch(request);
+  },
+};

@@ -78,8 +78,9 @@ EvidenceGraph features a modern, high-contrast dark theme designed for extended 
 
 ```mermaid
 flowchart LR
-  Browser[Next.js App Router Workspace] -->|live query / proxy| OA[OpenAlex Works API]
-  Browser -->|indexed search / relations| API[Rust Axum API :8080]
+  Browser[Static Next.js Workspace] -->|same-origin /api routes| Worker[Cloudflare Worker]
+  Worker -->|live query / fallback| OA[OpenAlex Works API]
+  Worker -. optional .->|indexed search / relations| API[Rust Axum API :8080]
   API --> PG[(PostgreSQL)]
   Pipe[Python Pipeline: uv run evidencegraph-pipeline] -->|raw JSON, normalized JSONL, Parquet| Files[(Local Artifacts Directory)]
   Pipe -->|transactional publish| PG
@@ -89,10 +90,34 @@ flowchart LR
 
 | Component    | Directory   | Technology                                                            | Responsibility                                                                                             |
 | :----------- | :---------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| **Web**      | `apps/web`  | Next.js 16 (App Router), React 19, Sigma.js, Graphology, Tailwind CSS | Interactive graph workspace, visualization suite, live OpenAlex proxy, filters, CSV export                 |
+| **Web**      | `apps/web`  | Next.js 16 (App Router), React 19, Sigma.js, Graphology, Tailwind CSS | Static-export graph workspace, visualization suite, filters, CSV export                                    |
 | **API**      | `apps/api`  | Rust (stable), Axum, SQLx, Tokio, Tower                               | High-throughput indexed full-text search, bounded 1-hop relationship expansion, health/readiness endpoints |
 | **Pipeline** | `pipelines` | Python 3.12+, uv, Typer, PyArrow, Pydantic, HTTPX                     | OpenAlex cursor acquisition, schema normalization, Parquet serialization, PostgreSQL publisher             |
 | **Database** | `database`  | PostgreSQL, SQL migrations                                            | Canonical work records, provider IDs, citations, dataset releases, and unresolved references               |
+
+---
+
+## Deployment
+
+### Cloudflare Workers live preview
+
+The repository includes a static-asset Worker deployment for a no-database demo. The Next.js workspace is exported to `apps/web/out`; Cloudflare serves those files as static assets and invokes `worker/index.ts` only for `/api/*`, which proxies OpenAlex. Axum and PostgreSQL are not required for this deployment.
+
+To connect the repository in Cloudflare, create a Worker from the Git repository and configure:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `/` (repository root, where `pnpm-lock.yaml` and `wrangler.jsonc` live) |
+| Build command | `pnpm install --frozen-lockfile && pnpm build` |
+| Deploy command | `pnpm exec wrangler deploy` |
+| Preview command | `pnpm exec wrangler preview` |
+| Production branch | Your default branch |
+
+The Worker name created in Cloudflare must match `name` in `wrangler.jsonc` (`evidence-graph`). Change both if you choose another name. No database, D1, KV, OpenAlex API key, or runtime environment variables are required. `OPENALEX_API_KEY` and `OPENALEX_MAILTO` can be added as Worker secrets/variables if desired. `EVIDENCEGRAPH_API_URL` is optional; when set, the Worker tries the indexed API first and falls back to live OpenAlex if the API is unavailable. Use the provided `workers.dev` address to avoid custom-domain costs. The Workers Free plan includes 100,000 Worker requests per day and 3,000 Workers Builds minutes per month; static asset requests are free and unlimited. Requests matching `/api/*` invoke the Worker and count against the daily request allowance.
+
+For local preview, copy `.dev.vars.example` to `.dev.vars` if you need optional settings, then use `pnpm preview` (or `make dev`). To deploy manually, use `pnpm deploy`. The Cloudflare dashboard Git connection is the intended continuous deployment path; after setup, pushes to the production branch deploy the Worker and non-production branches can use preview builds.
+
+The API routes are implemented in `worker/index.ts` because Next.js static export cannot host runtime route handlers. The same-origin paths used by the UI remain `/api/search` and `/api/relationships`.
 
 ---
 
@@ -116,13 +141,13 @@ This installs Node dependencies (`pnpm install`), synchronizes the Python virtua
 
 ### 2. Run the Web Workspace
 
-Start the Next.js development server:
+Build the static workspace and start it with the same Worker routing used in production:
 
 ```bash
 make dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) (or set `PORT=3001` if port 3000 is occupied). You can search OpenAlex immediately—no API key is required for interactive single-page searches.
+Open [http://localhost:8787](http://localhost:8787). You can search OpenAlex immediately—no API key is required for interactive single-page searches.
 
 ### 3. Run the Rust API
 
@@ -197,9 +222,9 @@ The Rust API exposes versioned, bounded endpoints:
 | `GET`  | `/api/v1/search?q={query}&limit={1..50}`                                                             | Indexed text search across titles and abstracts.               |
 | `GET`  | `/api/v1/works/{id}/relationships?direction={references\|citations}&limit={1..50}&offset={0..10000}` | Bounded one-hop citation expansion within the indexed release. |
 
-The Next.js web application provides internal proxy routes:
+The Cloudflare Worker provides same-origin proxy routes:
 
-- `GET /api/search?q=...&limit=...`: Queries OpenAlex live, or delegates to `$EVIDENCEGRAPH_API_URL` when set.
+- `GET /api/search?q=...&limit=...`: Queries OpenAlex live, or tries `$EVIDENCEGRAPH_API_URL` first when set and falls back to OpenAlex on failure.
 - `GET /api/relationships?workId=...&direction=...&limit=...&offset=...`: Bounded relationship lookup for references or citations.
 
 ---

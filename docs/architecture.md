@@ -1,11 +1,12 @@
 # Architecture
 
-EvidenceGraph currently has four working boundaries:
+EvidenceGraph currently has five working boundaries:
 
-1. `apps/web` renders the searchable workspace. It requests live works through a server route or proxies searches to the indexed API when `EVIDENCEGRAPH_API_URL` is set.
+1. `apps/web` exports the searchable workspace as static files. `worker/index.ts` serves its same-origin search and relationship routes, querying OpenAlex directly or using the optional indexed API first.
 2. `pipelines` acquires OpenAlex pages, validates and normalizes records, retains raw responses, writes per-page Parquet, and publishes a completed release in one PostgreSQL transaction.
 3. `database/migrations` defines normalized work, identifier, citation, source-provenance, release, and unresolved-reference records.
 4. `apps/api` serves indexed PostgreSQL text search, health/readiness, and bounded one-hop citation expansion.
+5. Cloudflare Workers Static Assets serves the exported web app and invokes the Worker only for `/api/*` requests.
 
 The current architecture intentionally has one primary graph renderer: Sigma.js over Graphology. Its displayed nodes begin with the current search results and grow only when a user expands one-hop references or citing works. Its directed edges come from returned source records and are not inferred from semantic similarity.
 
@@ -17,10 +18,10 @@ Canonical citation edges reference two indexed internal work IDs. References who
 
 ## Request path
 
-- Live mode: browser → Next.js `/api/search` → OpenAlex `/works`.
-- Live expansion: browser → Next.js `/api/relationships` → OpenAlex work references or `cites` filter.
-- Indexed mode: browser → Next.js `/api/search` → Rust `/api/v1/search` → PostgreSQL.
-- Indexed expansion: browser → Next.js `/api/relationships` → Rust `/api/v1/works/{id}/relationships` → PostgreSQL.
+- Live mode: browser → Cloudflare Worker `/api/search` → OpenAlex `/works`.
+- Live expansion: browser → Cloudflare Worker `/api/relationships` → OpenAlex work references or `cites` filter.
+- Indexed mode (optional): browser → Cloudflare Worker → Rust `/api/v1/search` → PostgreSQL.
+- Indexed expansion (optional): browser → Cloudflare Worker → Rust `/api/v1/works/{id}/relationships` → PostgreSQL.
 - Acquisition: OpenAlex API → immutable response pages → normalized JSONL/Parquet + manifest → PostgreSQL transaction.
 
 Embedding inference, pgvector, non-OpenAlex sources, semantic retrieval, and distributed processing are not connected yet.

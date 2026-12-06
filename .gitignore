@@ -22,6 +22,7 @@ dist
 .next
 target
 .out
+/apps/web/out/
 
 # Editors
 **/.idea
@@ -48,6 +49,7 @@ test-timings.json
 .env.development.local
 .env.test.local
 .env.production.local
+.dev.vars
 
 # Logs
 *.log
