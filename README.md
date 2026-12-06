@@ -132,6 +132,7 @@ Next.js export cannot host runtime route handlers.
 
 ```bash
 cp .env.example .env
+cp .dev.vars.example .dev.vars
 make setup
 ```
 
@@ -146,6 +147,13 @@ make dev
 ```
 
 Open [http://localhost:8787](http://localhost:8787). You can search OpenAlex immediately—no API key is required for interactive single-page searches.
+
+For a containerized local preview, `make compose-up` starts only the static web
+workspace and Worker proxy on port 3000. `make compose-indexed` starts the web
+workspace, Rust API, and PostgreSQL together. Both use the same-origin Worker
+routes; the indexed service is optional and the Worker falls back to OpenAlex
+if the indexed API is unavailable or returns an error. See [local deployment and
+configuration](docs/getting-started.md#docker-compose-profiles).
 
 ### 3. Run the Rust API
 
@@ -166,7 +174,7 @@ With Docker and PostgreSQL running:
 
 ```bash
 # Start PostgreSQL and apply migrations
-docker compose up -d database
+docker compose --profile indexed up -d database
 make migrate
 
 # Ingest up to 100 records for a query
