@@ -477,9 +477,29 @@ a {
   color: #416b59;
 }
 .inline-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   font-size: 12px;
   color: #a8453d;
   margin: 9px 2px 0;
+}
+.inline-error button {
+  min-height: 44px;
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border: 1px solid #bd665b;
+  border-radius: 5px;
+  background: #fff;
+  color: #87362f;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.inline-error button:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 .workspace-grid {
   display: grid;
@@ -2039,6 +2059,14 @@ a {
 }
 .theme-dark .search-field input::placeholder {
   color: #aebbb2;
+}
+.theme-dark .inline-error {
+  color: #f0aaa1;
+}
+.theme-dark .inline-error button {
+  border-color: #a85a51;
+  background: #2d211e;
+  color: #ffd1ca;
 }
 .chart-mark:focus-visible .chart-point {
   stroke: #176b4b;

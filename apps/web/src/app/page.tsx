@@ -634,10 +634,8 @@ export default function Home() {
                 onKeyDown={(event) => event.key === "Enter" && void runSearch()}
                 placeholder="Search papers, topics, authors, or DOI…"
                 aria-label="Search papers, topics, authors, or DOI"
-                aria-invalid={Boolean(error && !response)}
-                aria-describedby={
-                  error && !response ? "search-error" : undefined
-                }
+                aria-invalid={Boolean(error && query.trim().length < 2)}
+                aria-describedby={error ? "search-error" : undefined}
               />
               <span className="keyboard-hint">
                 <Command size={11} /> K
@@ -670,9 +668,18 @@ export default function Home() {
               ))}
             </div>
             {error && (
-              <p className="inline-error" id="search-error" role="alert">
-                {error}
-              </p>
+              <div className="inline-error" role="alert">
+                <span id="search-error">{error}</span>
+                {query.trim().length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void runSearch()}
+                    disabled={loading}
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
             )}
           </section>
 
