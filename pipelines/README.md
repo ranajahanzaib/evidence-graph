@@ -20,3 +20,7 @@ uv run --project pipelines evidencegraph-pipeline publish-openalex \
 ```
 
 Set `OPENALEX_API_KEY` in the environment for cursor pagination beyond the first page, and set `DATABASE_URL` before publishing. See the [getting-started guide](../docs/getting-started.md), [data-source notes](../docs/data-sources.md), and [API documentation](../docs/api.md) for configuration and data handling details.
+
+The complete artifact, resume, and database publication workflow is documented
+in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
+commands currently provided by the pipeline CLI.

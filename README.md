@@ -23,7 +23,7 @@ Literature discovery tools frequently conflate **bibliometric counts** with **ob
 
 ## Key Features
 
-- **Live & Indexed Search:** Query the OpenAlex API on demand without an API key, or query a local PostgreSQL database via the high-performance Rust Axum API.
+- **Live & Indexed Search:** Query the OpenAlex API on demand without an API key, or query a local PostgreSQL database via the Rust Axum API.
 - **Interactive Citation Graph:** Explore directed citation edges with Sigma.js and Graphology. Centered selection highlights 1-hop referencing and cited neighbors with ring-based graph layouts.
 - **7 Complementary Visualizations:**
   - **Network:** Interactive force/ring citation topology rendered in WebGL/Canvas via Sigma.js.
@@ -74,6 +74,9 @@ EvidenceGraph features a modern, high-contrast dark theme designed for extended 
 |  ![Citation Distribution](docs/screenshots/citation-distribution.png)   |
 | _Provider-reported citation frequency distribution across loaded works_ |
 
+Screenshot scope and refresh guidance are documented in
+[docs/screenshots/README.md](docs/screenshots/README.md).
+
 ---
 
 ## Architecture
@@ -90,14 +93,20 @@ flowchart LR
 
 ### Component Structure
 
-| Component    | Directory   | Technology                                                            | Responsibility                                                                                             |
-| :----------- | :---------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| **Web**      | `apps/web`  | Next.js 16 (App Router), React 19, Sigma.js, Graphology, Tailwind CSS | Static-export graph workspace, visualization suite, filters, CSV export                                    |
-| **API**      | `apps/api`  | Rust (stable), Axum, SQLx, Tokio, Tower                               | High-throughput indexed full-text search, bounded 1-hop relationship expansion, health/readiness endpoints |
-| **Pipeline** | `pipelines` | Python 3.12+, uv, Typer, PyArrow, Pydantic, HTTPX                     | OpenAlex cursor acquisition, schema normalization, Parquet serialization, PostgreSQL publisher             |
-| **Database** | `database`  | PostgreSQL, SQL migrations                                            | Canonical work records, provider IDs, citations, dataset releases, and unresolved references               |
+| Component    | Directory   | Technology                                                            | Responsibility                                                                                 |
+| :----------- | :---------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| **Web**      | `apps/web`  | Next.js 16 (App Router), React 19, Sigma.js, Graphology, Tailwind CSS | Static-export graph workspace, visualization suite, filters, CSV export                        |
+| **API**      | `apps/api`  | Rust (stable), Axum, SQLx, Tokio, Tower                               | Indexed full-text search, bounded 1-hop relationship expansion, health/readiness endpoints     |
+| **Pipeline** | `pipelines` | Python 3.12+, uv, Typer, PyArrow, Pydantic, HTTPX                     | OpenAlex cursor acquisition, schema normalization, Parquet serialization, PostgreSQL publisher |
+| **Database** | `database`  | PostgreSQL, SQL migrations                                            | Canonical work records, provider IDs, citations, dataset releases, and unresolved references   |
 
 ---
+
+## Documentation
+
+See the [documentation index](docs/index.md) for setup, architecture, data
+model, ingestion, research methods and visualizations, API, deployment,
+licensing, and current limitations.
 
 ## Deployment
 

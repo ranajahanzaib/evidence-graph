@@ -1,0 +1,80 @@
+# Research workflows and evaluation status
+
+This guide describes implemented methods and makes unavailable workflows
+explicit. It does not report corpus-wide coverage, retrieval quality, or
+performance figures; no such evaluation has been run for this project.
+
+## Identity and citation reconstruction
+
+The current pipeline gives each OpenAlex work a deterministic internal ID and
+resolves a reference only when its OpenAlex work ID matches an acquired work.
+DOIs are preserved as identifier claims, not used alone to merge records.
+Unresolved reference IDs retain their provider and release provenance.
+
+Citation edges are directed **citing work → cited work** and come only from
+provider reference records. A text-map similarity, shared topic, author, venue,
+or citation count never creates an edge. Missing edges describe the loaded or
+indexed scope; they do not establish that a citation does not exist.
+
+Cross-provider identity resolution, version linking, citation contexts, and
+citation intent are unavailable. Although the database schema has a
+`citation_contexts` table, no current source adapter populates it. See the
+[data model](data-model.md) and [methodology](methodology.md).
+
+## Search and visualizations
+
+The workspace supports live OpenAlex keyword search and optional PostgreSQL
+full-text search over titles and abstracts. The text map is a local TF-IDF
+projection of a bounded set of returned records; SPECTER2 embeddings and
+semantic or hybrid retrieval are not connected.
+
+| View                   | Data shown                                    | Relationship meaning                                                        |
+| ---------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| Network                | Currently loaded works                        | Observed directed citation edges.                                           |
+| Timeline               | Returned works with publication years         | Time placement plus observed citation edges between loaded works.           |
+| Evidence graph         | Works, OpenAlex topics, and venue labels      | Solid arrows are citations; separate metadata connectors are not citations. |
+| Venue flows            | Loaded citing/cited works with venue metadata | Aggregated observed citation edges.                                         |
+| Author · topic · venue | Metadata paths on returned records            | Co-occurrence only; paths do not represent citations.                       |
+| Text map               | Bounded title and abstract TF-IDF projection  | Term similarity only; never a citation.                                     |
+| Citation distribution  | Provider-reported citation counts             | External provider counts, not the displayed edge count or a quality score.  |
+
+The screenshots in [`docs/screenshots`](screenshots/) are captures of the
+running workspace with returned publication records. Their displayed counts
+describe the pictured query and graph scope; they are not benchmark results or
+corpus-wide measurements.
+
+## Analytics and discovery
+
+The current application reports counts for returned works and observed edges
+and provides the listed visualizations. It does not calculate corpus-wide
+centrality, communities, citation bursts, co-citation, bibliographic coupling,
+or semantic-citation gap candidates. There is no gap-detection method or
+discovery ranking to interpret. These features must not be inferred from the
+current charts.
+
+## Evaluation and performance
+
+CI runs the repository's lint, type, build, Rust test, and Python test commands:
+
+```bash
+make test
+make lint
+make build
+```
+
+These commands validate code; they do not measure entity-resolution accuracy,
+search relevance, graph completeness, browser performance, or large-graph
+scalability. CI does not publish to a real PostgreSQL database or query live
+OpenAlex. There are no benchmark datasets or performance results to report.
+See [current limitations](limitations.md) for known coverage gaps.
+
+## Deployment and licensing
+
+The static workspace and `/api/*` proxy deploy to Cloudflare Workers. Axum and
+PostgreSQL are optional for the hosted demo; the optional indexed API must be
+hosted separately. Follow the [deployment guide](deployment.md).
+
+Application source is MIT licensed. OpenAlex metadata is described as CC0 by
+the provider. The project does not redistribute paper full text; Open Access
+metadata does not grant rights to redistribute a linked publisher copy. See
+[data sources and licensing](data-sources.md) and the repository [LICENSE](../LICENSE).

@@ -22,6 +22,9 @@ To point the Worker at the indexed API, set `EVIDENCEGRAPH_API_URL=http://localh
 
 ## Acquire and publish OpenAlex records
 
+For API limits, output artifacts, resume behavior, and publication steps, see
+the [OpenAlex ingestion guide](ingestion.md).
+
 ```bash
 make ingest QUERY="protein language models" ARGS="--max-records 100 --per-page 100"
 make publish INPUT=data/raw/openalex
