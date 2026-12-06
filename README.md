@@ -80,7 +80,7 @@ EvidenceGraph features a modern, high-contrast dark theme designed for extended 
 flowchart LR
   Browser[Static Next.js Workspace] -->|same-origin /api routes| Worker[Cloudflare Worker]
   Worker -->|live query / fallback| OA[OpenAlex Works API]
-  Worker -. optional .->|indexed search / relations| API[Rust Axum API :8080]
+  Worker -.->|optional indexed search / relations| API[Rust Axum API :8080]
   API --> PG[(PostgreSQL)]
   Pipe[Python Pipeline: uv run evidencegraph-pipeline] -->|raw JSON, normalized JSONL, Parquet| Files[(Local Artifacts Directory)]
   Pipe -->|transactional publish| PG
@@ -105,13 +105,13 @@ The repository includes a static-asset Worker deployment for a no-database demo.
 
 To connect the repository in Cloudflare, create a Worker from the Git repository and configure:
 
-| Setting | Value |
-| --- | --- |
-| Root directory | `/` (repository root, where `pnpm-lock.yaml` and `wrangler.jsonc` live) |
-| Build command | `pnpm install --frozen-lockfile && pnpm build` |
-| Deploy command | `pnpm exec wrangler deploy` |
-| Preview command | `pnpm exec wrangler preview` |
-| Production branch | Your default branch |
+| Setting           | Value                                                                   |
+| ----------------- | ----------------------------------------------------------------------- |
+| Root directory    | `/` (repository root, where `pnpm-lock.yaml` and `wrangler.jsonc` live) |
+| Build command     | `pnpm install --frozen-lockfile && pnpm build`                          |
+| Deploy command    | `pnpm exec wrangler deploy`                                             |
+| Preview command   | `pnpm exec wrangler preview`                                            |
+| Production branch | Your default branch                                                     |
 
 The Worker name created in Cloudflare must match `name` in `wrangler.jsonc` (`evidence-graph`). Change both if you choose another name. No database, D1, KV, OpenAlex API key, or runtime environment variables are required. `OPENALEX_API_KEY` and `OPENALEX_MAILTO` can be added as Worker secrets/variables if desired. `EVIDENCEGRAPH_API_URL` is optional; when set, the Worker tries the indexed API first and falls back to live OpenAlex if the API is unavailable. Use the provided `workers.dev` address to avoid custom-domain costs. The Workers Free plan includes 100,000 Worker requests per day and 3,000 Workers Builds minutes per month; static asset requests are free and unlimited. Requests matching `/api/*` invoke the Worker and count against the daily request allowance.
 
