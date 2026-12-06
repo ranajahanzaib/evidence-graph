@@ -257,6 +257,9 @@ export default function Home() {
   >({});
   const [expanding, setExpanding] = useState<string | null>(null);
   const [expansionError, setExpansionError] = useState<string | null>(null);
+  const [expansionErrorDirection, setExpansionErrorDirection] = useState<
+    "references" | "citations" | null
+  >(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -330,6 +333,7 @@ export default function Home() {
       setExpandedWorks([]);
       setExpansionInfo({});
       setExpansionError(null);
+      setExpansionErrorDirection(null);
       setSelectedId(data.works[0]?.id ?? null);
       setShowAbstract(false);
       setOpenAccessOnly(false);
@@ -370,6 +374,7 @@ export default function Home() {
     if (limit <= 0) return;
     setExpanding(key);
     setExpansionError(null);
+    setExpansionErrorDirection(null);
     try {
       const params = new URLSearchParams({
         workId: selected.id,
@@ -404,10 +409,19 @@ export default function Home() {
           source: body.source,
         },
       }));
+      const relationName =
+        direction === "references" ? "referenced works" : "citing works";
+      const indexedScope = body.source.toLowerCase().includes("indexed");
       setNotice(
-        addedCount
-          ? `Added ${addedCount} ${direction === "references" ? "referenced works" : "citing works"} to the graph.`
-          : `No new works were added from this ${direction} page.`,
+        body.total === 0
+          ? indexedScope
+            ? `No ${relationName} were found in this indexed release. Relationships outside the release are not represented.`
+            : `${body.source} returned no ${relationName} for this work; provider coverage may be incomplete.`
+          : body.works.length === 0
+            ? `No ${relationName} records were returned on this page. Missing records may reflect source coverage.`
+            : addedCount
+              ? `Added ${addedCount} ${relationName} to the graph.`
+              : `All ${relationName} on this page are already in the graph.`,
       );
       window.setTimeout(() => setNotice(null), 2600);
     } catch (issue) {
@@ -416,6 +430,7 @@ export default function Home() {
           ? issue.message
           : "This citation neighborhood could not be loaded.",
       );
+      setExpansionErrorDirection(direction);
     } finally {
       setExpanding(null);
     }
@@ -818,6 +833,11 @@ export default function Home() {
                     <div>
                       <strong>
                         {selected.providerCitedByCount?.toLocaleString() ?? "—"}
+                        {selected.providerCitedByCount === null && (
+                          <span className="visually-hidden">
+                            Provider-reported citation count unavailable
+                          </span>
+                        )}
                       </strong>
                       <span>Provider-reported citations</span>
                     </div>
@@ -834,10 +854,10 @@ export default function Home() {
                       <CircleHelp size={14} />
                     </button>
                   </div>
-                  {selected.abstract && (
-                    <div className="abstract-block">
-                      <div className="detail-label">
-                        ABSTRACT{" "}
+                  <div className="abstract-block">
+                    <div className="detail-label">
+                      ABSTRACT{" "}
+                      {selected.abstract && (
                         <button onClick={() => setShowAbstract(!showAbstract)}>
                           {showAbstract ? "Collapse" : "Read more"}
                           <ChevronDown
@@ -845,7 +865,9 @@ export default function Home() {
                             className={showAbstract ? "rotate" : ""}
                           />
                         </button>
-                      </div>
+                      )}
+                    </div>
+                    {selected.abstract ? (
                       <p
                         className={
                           showAbstract
@@ -855,8 +877,13 @@ export default function Home() {
                       >
                         {selected.abstract}
                       </p>
-                    </div>
-                  )}
+                    ) : (
+                      <p className="abstract-unavailable">
+                        No abstract was returned by{" "}
+                        {response?.source ?? "the active source"} for this work.
+                      </p>
+                    )}
+                  </div>
                   <section
                     className="network-expansion"
                     aria-label="Expand citation network"
@@ -871,41 +898,117 @@ export default function Home() {
                             !info ||
                             (info.nextOffset < info.total &&
                               info.nextOffset < 200);
+                          const capReached = Boolean(
+                            info && info.total > 200 && info.nextOffset >= 200,
+                          );
                           const referenceCount =
                             direction === "references"
                               ? selected.referencedWorks.length
                               : null;
+                          const relationshipLookupUnavailable =
+                            !selected.sourceId &&
+                            !response?.source.toLowerCase().includes("indexed");
                           return (
-                            <button
-                              key={direction}
-                              type="button"
-                              disabled={
-                                expanding !== null ||
-                                (direction === "references" &&
-                                  referenceCount === 0) ||
-                                !hasMore
-                              }
-                              onClick={() =>
-                                void expandRelationships(direction)
-                              }
-                            >
-                              {expanding === key ? (
-                                <LoaderCircle className="spin" size={13} />
-                              ) : null}
-                              {info
-                                ? `${hasMore ? "Load more" : "Loaded"} ${direction === "references" ? "references" : "citing works"} · ${info.loaded} of ${info.total}`
-                                : direction === "references"
-                                  ? `Expand references · ${referenceCount} reported`
-                                  : "Expand citing works"}
-                            </button>
+                            <div className="expansion-action" key={direction}>
+                              <button
+                                type="button"
+                                disabled={
+                                  expanding !== null ||
+                                  relationshipLookupUnavailable ||
+                                  (direction === "references" &&
+                                    referenceCount === 0) ||
+                                  !hasMore
+                                }
+                                onClick={() =>
+                                  void expandRelationships(direction)
+                                }
+                              >
+                                {expanding === key ? (
+                                  <LoaderCircle className="spin" size={13} />
+                                ) : null}
+                                {info
+                                  ? capReached
+                                    ? `Offset limit reached · ${info.loaded} returned`
+                                    : `${hasMore ? "Load more" : "Loaded"} ${direction === "references" ? "references" : "citing works"} · ${info.loaded} of ${info.total}`
+                                  : direction === "references"
+                                    ? `Expand references · ${referenceCount} reported`
+                                    : "Expand citing works"}
+                              </button>
+                              {!relationshipLookupUnavailable &&
+                                direction === "references" &&
+                                selected.referencedWorks.length === 0 && (
+                                  <p>
+                                    {response?.source ?? "The active source"}{" "}
+                                    returned no reference IDs for this work.
+                                    Missing reference data does not establish
+                                    that no references exist.
+                                  </p>
+                                )}
+                              {info?.total === 0 && (
+                                <p>
+                                  {info.source.toLowerCase().includes("indexed")
+                                    ? `No ${direction === "references" ? "references" : "citing works"} were found in this indexed release. Relationships outside the release are not represented.`
+                                    : `${info.source} returned no ${direction === "references" ? "referenced works" : "citing works"} for this work; provider coverage may be incomplete.`}
+                                </p>
+                              )}
+                              {info &&
+                                info.total > 200 &&
+                                info.nextOffset >= 200 && (
+                                  <p>
+                                    Pagination stopped at the 200 offset limit.
+                                    This page can return up to 24 records, and
+                                    additional relationships may exist.
+                                  </p>
+                                )}
+                              {info &&
+                                info.nextOffset >= info.total &&
+                                info.loaded < info.total &&
+                                !(
+                                  info.total > 200 && info.nextOffset >= 200
+                                ) && (
+                                  <p>
+                                    The source reports {info.total}{" "}
+                                    relationships, but returned {info.loaded}{" "}
+                                    work records. Missing records may reflect
+                                    source coverage and do not establish that
+                                    relationships are absent.
+                                  </p>
+                                )}
+                            </div>
                           );
                         },
                       )}
                     </div>
-                    <p>
-                      {expansionError ??
-                        "Loads up to 24 works per step from the active source. Provider totals are not graph edges until records are returned; missing records can reflect source coverage."}
-                    </p>
+                    {expansionError && expansionErrorDirection ? (
+                      <div className="expansion-error" role="alert">
+                        <span>{expansionError}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void expandRelationships(expansionErrorDirection)
+                          }
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {!selected.sourceId &&
+                          !response?.source
+                            .toLowerCase()
+                            .includes("indexed") && (
+                            <p>
+                              This result has no provider work ID, so citation
+                              relationships cannot be requested for it.
+                            </p>
+                          )}
+                        <p>
+                          Loads up to 24 work records per step. Provider totals
+                          are not graph edges until records are returned;
+                          missing records can reflect source coverage.
+                        </p>
+                      </>
+                    )}
                   </section>
                   <div className="connected-block">
                     <div className="detail-label">
@@ -937,15 +1040,19 @@ export default function Home() {
                     )}
                   </div>
                   <div className="inspector-footer">
-                    <a
-                      href={
-                        doiUrl(selected.doi) ?? selected.sourceId ?? selected.id
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open source record <ExternalLink size={13} />
-                    </a>
+                    {doiUrl(selected.doi) || selected.sourceId ? (
+                      <a
+                        href={doiUrl(selected.doi) ?? selected.sourceId!}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open source record <ExternalLink size={13} />
+                      </a>
+                    ) : (
+                      <span className="source-record-unavailable">
+                        Source record link unavailable
+                      </span>
+                    )}
                     <span>{shortId(selected.id)}</span>
                   </div>
                 </>
@@ -1043,9 +1150,16 @@ export default function Home() {
               </div>
             )}
             {loading ? (
-              <div className="loading-state">
-                <LoaderCircle className="spin" size={20} />
-                <span>Searching OpenAlex records…</span>
+              <div className="loading-state" role="status" aria-live="polite">
+                <div className="loading-label">
+                  <LoaderCircle className="spin" size={20} aria-hidden="true" />
+                  <span>Searching publication records…</span>
+                </div>
+                <div className="loading-skeleton" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
             ) : response?.works.length && visibleWorks.length ? (
               <div className="result-list">
@@ -1086,6 +1200,11 @@ export default function Home() {
                     <span className="result-count">
                       <strong>
                         {work.providerCitedByCount?.toLocaleString() ?? "—"}
+                        {work.providerCitedByCount === null && (
+                          <span className="visually-hidden">
+                            Provider-reported citation count unavailable
+                          </span>
+                        )}
                       </strong>
                       <small>cited by¹</small>
                     </span>
@@ -1094,13 +1213,13 @@ export default function Home() {
                 ))}
               </div>
             ) : response?.works.length ? (
-              <div className="empty-results">
+              <div className="empty-results" role="status">
                 <Filter size={20} />
                 <strong>No works match these filters</strong>
                 <p>Clear the filters or choose a broader year.</p>
               </div>
             ) : response ? (
-              <div className="empty-results">
+              <div className="empty-results" role="status">
                 <Search size={22} />
                 <strong>No matching publications</strong>
                 <p>Try a broader phrase, author name, or DOI.</p>
@@ -1149,8 +1268,8 @@ export default function Home() {
               <strong>Evidence, with its limits.</strong>
               <span>
                 {response
-                  ? `Retrieved ${new Date(response.retrievedAt).toLocaleString()} from ${response.source}. ${response.datasetReleaseId ? `Indexed release ${response.datasetReleaseId}.` : "The graph includes search results and explicitly expanded works."} Semantic embeddings are not connected.`
-                  : "Metadata and citation links are fetched live from OpenAlex when you search."}
+                  ? `Retrieved ${new Date(response.retrievedAt).toLocaleString()} from ${response.source}. ${response.datasetReleaseId ? `Indexed release ${response.datasetReleaseId}.` : "The graph includes search results and explicitly expanded works."} Semantic embeddings and citation contexts are not available.`
+                  : "Metadata and citation links are fetched live from OpenAlex when you search. Semantic embeddings and citation contexts are not available."}
               </span>
             </div>
             <a
