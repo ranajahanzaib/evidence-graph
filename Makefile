@@ -1,4 +1,4 @@
-.PHONY: setup dev api migrate ingest publish lint typecheck test format build compose-up compose-down
+.PHONY: setup dev api migrate ingest publish lint typecheck test format build clean compose-up compose-indexed compose-down
 
 setup:
 	 pnpm install --frozen-lockfile
@@ -46,7 +46,13 @@ build:
 	 cargo build --locked --workspace --release
 
 compose-up:
-	 docker compose up --build
+	 docker compose up --build web
+
+compose-indexed:
+	 EVIDENCEGRAPH_API_URL=http://api:8080 docker compose --profile indexed up --build
 
 compose-down:
 	 docker compose down
+
+clean:
+	 rm -rf apps/web/.next apps/web/out target

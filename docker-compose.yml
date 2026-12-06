@@ -1,5 +1,6 @@
 services:
   database:
+    profiles: ["indexed"]
     image: postgres:18.7
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-evidencegraph}
@@ -16,14 +17,15 @@ services:
       retries: 12
 
   api:
+    profiles: ["indexed"]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-evidencegraph}:${POSTGRES_PASSWORD:-evidencegraph_local}@database:5432/${POSTGRES_DB:-evidencegraph}
-      WEB_ORIGIN: http://localhost:3000
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PORT: 8080
-      RUST_LOG: evidencegraph_api=info,tower_http=info
+      RUST_LOG: ${RUST_LOG:-evidencegraph_api=info,tower_http=info}
     depends_on:
       database:
         condition: service_healthy
@@ -34,10 +36,14 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    environment:
-      EVIDENCEGRAPH_API_URL: http://api:8080
-    depends_on:
-      - api
+    command:
+      - sh
+      - -c
+      - >-
+        pnpm exec wrangler dev --ip 0.0.0.0 --port 3000
+        --var 'EVIDENCEGRAPH_API_URL:${EVIDENCEGRAPH_API_URL:-}'
+    volumes:
+      - ./.dev.vars:/workspace/.dev.vars:ro
     ports:
       - "127.0.0.1:3000:3000"
 

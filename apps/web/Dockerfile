@@ -14,7 +14,10 @@ COPY --from=build /workspace/package.json ./package.json
 COPY --from=build /workspace/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=build /workspace/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=build /workspace/node_modules ./node_modules
-COPY --from=build /workspace/apps/web ./apps/web
+COPY --from=build /workspace/apps/web/out ./apps/web/out
+COPY worker ./worker
+COPY wrangler.jsonc ./wrangler.jsonc
+COPY .dev.vars.example .dev.vars
 ENV NODE_ENV=production
 EXPOSE 3000
-CMD ["pnpm", "--filter", "web", "exec", "next", "start", "--hostname", "0.0.0.0"]
+CMD ["pnpm", "exec", "wrangler", "dev", "--ip", "0.0.0.0", "--port", "3000"]
