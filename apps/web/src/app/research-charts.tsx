@@ -94,8 +94,9 @@ function Timeline({
     <div className="chart-canvas">
       <svg
         viewBox="0 0 880 300"
-        role="img"
-        aria-labelledby="timeline-title timeline-desc"
+        role="group"
+        aria-labelledby="timeline-title"
+        aria-describedby="timeline-desc"
       >
         <title id="timeline-title">
           Publication timeline with observed citation links
@@ -340,8 +341,9 @@ function EvidenceGraph({
     <div className="chart-canvas">
       <svg
         viewBox="0 0 1000 310"
-        role="img"
-        aria-labelledby="evidence-map-title evidence-map-desc"
+        role="group"
+        aria-labelledby="evidence-map-title"
+        aria-describedby="evidence-map-desc"
       >
         <title id="evidence-map-title">
           Publication, topic, venue, and citation relationships
@@ -897,8 +899,9 @@ function TextMap({
       </div>
       <svg
         viewBox="0 0 880 300"
-        role="img"
-        aria-labelledby="text-map-title text-map-desc"
+        role="group"
+        aria-labelledby="text-map-title"
+        aria-describedby="text-map-desc"
       >
         <title id="text-map-title">Local TF-IDF text profile map</title>
         <desc id="text-map-desc">
