@@ -33,7 +33,14 @@ function json(body: unknown, status = 200) {
 }
 
 function error(message: string, status: number) {
-  return json({ error: message }, status);
+  return Response.json(
+    { error: message },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+function openAlexRateLimitMessage() {
+  return "OpenAlex's shared no-key daily quota is exhausted. Add a free OPENALEX_API_KEY under your Cloudflare Worker Settings → Variables and Secrets, then retry.";
 }
 
 function recoverAbstract(index: Record<string, number[]> | null | undefined) {
@@ -136,6 +143,8 @@ async function search(request: Request, env: Env) {
           "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index",
       }),
     );
+    if (response.status === 429)
+      return error(openAlexRateLimitMessage(), 429);
     if (!response.ok)
       return error(
         `OpenAlex could not complete this search (HTTP ${response.status}). Try again shortly.`,
@@ -204,6 +213,7 @@ async function relationships(request: Request, env: Env) {
       422,
     );
 
+  let failedStatus = 0;
   try {
     let total = 0;
     let works: OpenAlexWork[] = [];
@@ -213,7 +223,10 @@ async function relationships(request: Request, env: Env) {
       const sourceResponse = await fetchOpenAlex(
         openAlexUrl(`/works/${id}`, env, { select: "id,referenced_works" }),
       );
-      if (!sourceResponse.ok) throw new Error("OpenAlex work lookup failed");
+      if (!sourceResponse.ok) {
+        failedStatus = sourceResponse.status;
+        throw new Error("OpenAlex work lookup failed");
+      }
       const source = (await sourceResponse.json()) as {
         referenced_works?: string[];
       };
@@ -230,7 +243,10 @@ async function relationships(request: Request, env: Env) {
             select,
           }),
         );
-        if (!response.ok) throw new Error("OpenAlex references lookup failed");
+        if (!response.ok) {
+          failedStatus = response.status;
+          throw new Error("OpenAlex references lookup failed");
+        }
         const payload = (await response.json()) as { results?: OpenAlexWork[] };
         const byId = new Map(
           (payload.results ?? []).map((work) => [work.id, work]),
@@ -248,7 +264,10 @@ async function relationships(request: Request, env: Env) {
           select,
         }),
       );
-      if (!response.ok) throw new Error("OpenAlex citations lookup failed");
+      if (!response.ok) {
+        failedStatus = response.status;
+        throw new Error("OpenAlex citations lookup failed");
+      }
       const payload = (await response.json()) as {
         meta?: { count?: number };
         results?: OpenAlexWork[];
@@ -264,6 +283,8 @@ async function relationships(request: Request, env: Env) {
       works: works.map(mapWork),
     });
   } catch {
+    if (failedStatus === 429)
+      return error(openAlexRateLimitMessage(), 429);
     return error(
       "OpenAlex could not load this citation neighborhood. Please retry.",
       502,
