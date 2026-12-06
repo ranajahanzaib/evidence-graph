@@ -101,25 +101,12 @@ flowchart LR
 
 ## Deployment
 
-### Cloudflare Workers live preview
-
-The repository includes a static-asset Worker deployment for a no-database demo. The Next.js workspace is exported to `apps/web/out`; Cloudflare serves those files as static assets and invokes `worker/index.ts` only for `/api/*`, which proxies OpenAlex. Axum and PostgreSQL are not required for this deployment.
-
-To connect the repository in Cloudflare, create a Worker from the Git repository and configure:
-
-| Setting           | Value                                                                   |
-| ----------------- | ----------------------------------------------------------------------- |
-| Root directory    | `/` (repository root, where `pnpm-lock.yaml` and `wrangler.jsonc` live) |
-| Build command     | `pnpm install --frozen-lockfile && pnpm build`                          |
-| Deploy command    | `pnpm exec wrangler deploy`                                             |
-| Preview command   | `pnpm exec wrangler preview`                                            |
-| Production branch | Your default branch                                                     |
-
-The Worker name created in Cloudflare must match `name` in `wrangler.jsonc` (`evidence-graph`). Change both if you choose another name. No database, D1, or KV is required. OpenAlex allows keyless requests, but those requests share a small daily quota by source IP; for a public Worker preview, create a free key in [OpenAlex account settings](https://openalex.org/settings/api) and add it as the `OPENALEX_API_KEY` secret under Cloudflare Worker Settings → Variables and Secrets. The key is used only by the Worker, never sent to the browser. `OPENALEX_MAILTO` is optional. `EVIDENCEGRAPH_API_URL` is also optional; when set, the Worker tries the indexed API first and falls back to live OpenAlex if the API is unavailable. Use the provided `workers.dev` address to avoid custom-domain costs. The Workers Free plan includes 100,000 Worker requests per day and 3,000 Workers Builds minutes per month; static asset requests are free and unlimited. Requests matching `/api/*` invoke the Worker and count against the daily request allowance.
-
-For local preview, copy `.dev.vars.example` to `.dev.vars` if you need optional settings, then use `pnpm preview` (or `make dev`). To deploy manually, use `pnpm deploy`. The Cloudflare dashboard Git connection is the intended continuous deployment path; after setup, pushes to the production branch deploy the Worker and non-production branches can use preview builds.
-
-The API routes are implemented in `worker/index.ts` because Next.js static export cannot host runtime route handlers. The same-origin paths used by the UI remain `/api/search` and `/api/relationships`.
+The repository deploys the static Next.js workspace and same-origin API proxy as a
+Cloudflare Worker; Axum and PostgreSQL are optional. For Git-connected builds,
+runtime settings, preview deployments, and troubleshooting, see the
+[Cloudflare Workers deployment guide](docs/deployment.md). The API routes in
+`worker/index.ts` serve `/api/search` and `/api/relationships` because the static
+Next.js export cannot host runtime route handlers.
 
 ---
 
