@@ -15,6 +15,17 @@
 * {
   box-sizing: border-box;
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 html {
   scroll-behavior: smooth;
 }
@@ -1125,6 +1136,12 @@ a {
   max-height: 180px;
   overflow: auto;
 }
+.abstract-unavailable {
+  margin: 9px 0 0;
+  color: #64746a;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .connected-block {
   padding-top: 12px;
 }
@@ -1138,8 +1155,16 @@ a {
   gap: 6px;
   margin-top: 8px;
 }
+.expansion-action {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 5px;
+}
 .expansion-actions button {
-  min-height: 29px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1164,6 +1189,29 @@ a {
   color: #849087;
   font-size: 12px;
   line-height: 1.5;
+}
+.expansion-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+  color: #a8453d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.expansion-error button {
+  min-height: 44px;
+  flex: 0 0 auto;
+  padding: 0 11px;
+  border: 1px solid #bd665b;
+  border-radius: 5px;
+  background: #fff;
+  color: #87362f;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 .detail-label > span {
   font-size: 12px;
@@ -1478,13 +1526,33 @@ a {
   font-size: 12px;
 }
 .loading-state {
-  min-height: 150px;
+  min-height: 174px;
+  padding: 18px;
+  color: #56665d;
+  font-size: 12px;
+}
+.loading-label {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 9px;
-  color: #75857b;
-  font-size: 12px;
+  margin-bottom: 14px;
+}
+.loading-skeleton {
+  display: grid;
+  gap: 12px;
+}
+.loading-skeleton span {
+  display: block;
+  width: 100%;
+  height: 11px;
+  border-radius: 6px;
+  background: #e7ece7;
+}
+.loading-skeleton span:nth-child(2) {
+  width: 78%;
+}
+.loading-skeleton span:nth-child(3) {
+  width: 56%;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -2485,4 +2553,21 @@ a {
   .year-filter {
     width: 62px;
   }
+}
+.theme-dark .abstract-unavailable {
+  color: #aebbb2;
+}
+.theme-dark .expansion-error {
+  color: #f0aaa1;
+}
+.theme-dark .expansion-error button {
+  border-color: #a85a51;
+  background: #2d211e;
+  color: #ffd1ca;
+}
+.theme-dark .loading-skeleton span {
+  background: #2b3830;
+}
+.theme-dark .loading-state {
+  color: #aebbb2;
 }
