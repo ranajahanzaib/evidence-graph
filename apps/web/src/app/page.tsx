@@ -43,7 +43,7 @@ type Work = {
   venue: string | null;
   openAccess: boolean | null;
   retracted: boolean | null;
-      referencedWorks: string[];
+  referencedWorks: string[];
   abstract: string | null;
 };
 
@@ -241,7 +241,9 @@ function GraphCanvas({
     <div
       className="sigma-host"
       ref={host}
+      role="img"
       aria-label="Citation graph. Select a node to inspect its paper."
+      aria-describedby="graph-note"
     />
   );
 }
@@ -446,7 +448,9 @@ export default function Home() {
   }, []);
 
   const exportResults = () => {
-    const records = visibleWorks.length ? visibleWorks : response?.works ?? [];
+    const records = visibleWorks.length
+      ? visibleWorks
+      : (response?.works ?? []);
     if (!records.length) return;
     const fields = ["title", "year", "doi", "authors", "venue", "openalex_id"];
     const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -487,6 +491,9 @@ export default function Home() {
 
   return (
     <main className={`app-shell ${dark ? "theme-dark" : ""}`}>
+      <a className="skip-link" href="#workspace-content">
+        Skip to workspace
+      </a>
       <aside className="sidebar">
         <a className="brand" href="#top" aria-label="EvidenceGraph home">
           <span className="brand-mark">
@@ -499,16 +506,25 @@ export default function Home() {
         </a>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Workspace navigation">
-          <a className="nav-item active" href="#explorer">
+          <a
+            className="nav-item active"
+            href="#explorer"
+            aria-label="Citation explorer"
+            aria-current="page"
+          >
             <GitBranch size={17} />
             <span>Citation explorer</span>
             <span className="nav-live" />
           </a>
-          <a className="nav-item" href="#results">
+          <a
+            className="nav-item"
+            href="#results"
+            aria-label="Publication search"
+          >
             <Search size={17} />
             <span>Publication search</span>
           </a>
-          <a className="nav-item" href="#explorer">
+          <a className="nav-item" href="#explorer" aria-label="Research charts">
             <BarChart3 size={17} />
             <span>Research charts</span>
           </a>
@@ -582,7 +598,7 @@ export default function Home() {
             </button>
           </div>
         </header>
-        <div className="workspace-content">
+        <div className="workspace-content" id="workspace-content" tabIndex={-1}>
           <div className="page-heading">
             <div>
               <div className="eyebrow">
@@ -594,6 +610,7 @@ export default function Home() {
             </div>
             <button
               className="export-button"
+              aria-label="Export search results as CSV"
               disabled={!response?.works.length}
               onClick={exportResults}
             >
@@ -617,11 +634,16 @@ export default function Home() {
                 onKeyDown={(event) => event.key === "Enter" && void runSearch()}
                 placeholder="Search papers, topics, authors, or DOI…"
                 aria-label="Search papers, topics, authors, or DOI"
+                aria-invalid={Boolean(error && !response)}
+                aria-describedby={
+                  error && !response ? "search-error" : undefined
+                }
               />
               <span className="keyboard-hint">
                 <Command size={11} /> K
               </span>
               <button
+                type="button"
                 className="search-submit"
                 onClick={() => void runSearch()}
                 disabled={loading}
@@ -648,7 +670,7 @@ export default function Home() {
               ))}
             </div>
             {error && (
-              <p className="inline-error" role="alert">
+              <p className="inline-error" id="search-error" role="alert">
                 {error}
               </p>
             )}
@@ -673,38 +695,74 @@ export default function Home() {
                 onSelect={setSelectedId}
                 renderNetwork={() => (
                   <>
-                  <div className="graph-wrap">
-                    <GraphCanvas
-                      works={visibleWorks}
-                      selectedId={selectedId}
-                      onSelect={setSelectedId}
-                      dark={dark}
-                    />
-                    {response && (
-                      <div className="graph-counter">
-                        <span>{visibleWorks.length} papers</span>
-                        <i /> <span>{citationEdges} observed links</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="graph-legend">
-                    <span><i className="legend-node selected" />Selected work</span>
-                    <span><i className="legend-node" />Loaded work</span>
-                    <span><i className="legend-edge" />Observed citation</span>
-                    <button type="button" onClick={() => setNotice("Directed links come from OpenAlex reference records among loaded works. Missing links do not establish that no citation exists.")}>
-                      <CircleHelp size={13} />How to read
-                    </button>
-                  </div>
-                  <div className="graph-note">
-                    <span className="note-bar" />
-                    <p>{response ? `${citationEdges} directed citation links connect ${visibleWorks.length} visible works.` : "Citation edges appear when OpenAlex reports references between loaded works."} <button type="button" onClick={() => setNotice("Provider-reported citation counts and observed graph edges describe index coverage. They do not measure correctness, quality, or importance.")}>Evidence limits</button></p>
-                  </div>
+                    <div className="graph-wrap">
+                      <GraphCanvas
+                        works={visibleWorks}
+                        selectedId={selectedId}
+                        onSelect={setSelectedId}
+                        dark={dark}
+                      />
+                      {response && (
+                        <div className="graph-counter">
+                          <span>{visibleWorks.length} papers</span>
+                          <i /> <span>{citationEdges} observed links</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="graph-legend">
+                      <span>
+                        <i className="legend-node selected" />
+                        Selected work
+                      </span>
+                      <span>
+                        <i className="legend-node" />
+                        Loaded work
+                      </span>
+                      <span>
+                        <i className="legend-edge" />
+                        Observed citation
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNotice(
+                            "Directed links come from OpenAlex reference records among loaded works. Missing links do not establish that no citation exists.",
+                          )
+                        }
+                      >
+                        <CircleHelp size={13} />
+                        How to read
+                      </button>
+                    </div>
+                    <div className="graph-note" id="graph-note">
+                      <span className="note-bar" />
+                      <p>
+                        {response
+                          ? `${citationEdges} directed citation links connect ${visibleWorks.length} visible works.`
+                          : "Citation edges appear when OpenAlex reports references between loaded works."}{" "}
+                        Use the publication list to select works with a
+                        keyboard.{" "}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNotice(
+                              "Provider-reported citation counts and observed graph edges describe index coverage. They do not measure correctness, quality, or importance.",
+                            )
+                          }
+                        >
+                          Evidence limits
+                        </button>
+                      </p>
+                    </div>
                   </>
                 )}
               />
             </section>
 
-            <aside className="panel inspector-panel">
+            <aside
+              className="panel inspector-panel"
+              aria-label="Work inspector"
+            >
               <div className="inspector-top">
                 <div className="panel-kicker">WORK INSPECTOR</div>
                 {selected && selectedIsSearchResult && (
@@ -757,6 +815,8 @@ export default function Home() {
                       <span>Provider-reported citations</span>
                     </div>
                     <button
+                      type="button"
+                      aria-label="Explain provider-reported citation count"
                       title="Provider count is not the number of citation edges displayed here"
                       onClick={() =>
                         setNotice(
@@ -897,7 +957,11 @@ export default function Home() {
             </aside>
           </div>
 
-          <section className="panel results-panel" id="results">
+          <section
+            className="panel results-panel"
+            id="results"
+            aria-busy={loading}
+          >
             <div className="results-header">
               <div>
                 <div className="panel-kicker">PUBLICATIONS</div>
@@ -915,7 +979,13 @@ export default function Home() {
                       : `${response.total.toLocaleString()} indexed matches`}
                   </span>
                   <button
+                    type="button"
                     aria-expanded={showFilters}
+                    aria-label={
+                      showFilters
+                        ? "Hide result filters"
+                        : "Show result filters"
+                    }
                     onClick={() => setShowFilters(!showFilters)}
                   >
                     <Filter size={14} />
@@ -975,6 +1045,7 @@ export default function Home() {
                 {visibleWorks.map((work, index) => (
                   <button
                     key={work.id}
+                    type="button"
                     className={`result-row ${selectedId === work.id ? "selected" : ""}`}
                     onClick={() => setSelectedId(work.id)}
                   >
@@ -1063,7 +1134,7 @@ export default function Home() {
             </div>
           </section>
 
-          <section className="provenance-strip">
+          <section className="provenance-strip" aria-label="Data provenance">
             <div className="provenance-icon">
               <Database size={16} />
             </div>
@@ -1077,6 +1148,7 @@ export default function Home() {
             </div>
             <a
               href="https://help.openalex.org/data/works/"
+              aria-label="Read OpenAlex data methodology"
               target="_blank"
               rel="noreferrer"
             >

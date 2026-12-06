@@ -142,8 +142,10 @@ function Timeline({
               aria-label={`${work.title}, ${work.year}`}
               onClick={() => onSelect(work.id)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ")
+                if (event.key === "Enter" || event.key === " ") {
+                  if (event.key === " ") event.preventDefault();
                   onSelect(work.id);
+                }
               }}
             >
               <title>{`${work.title} · ${work.year} · ${work.referencedWorks.filter((id) => byId.has(id)).length} observed links in this view`}</title>
@@ -435,7 +437,10 @@ function EvidenceGraph({
             aria-label={`Select ${work.title}`}
             onClick={() => onSelect(work.id)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") onSelect(work.id);
+              if (event.key === "Enter" || event.key === " ") {
+                if (event.key === " ") event.preventDefault();
+                onSelect(work.id);
+              }
             }}
           >
             <title>{`${work.title} · ${work.year ?? "year unavailable"} · ${work.topics?.length ?? 0} assigned topics · ${work.venue ?? "venue unavailable"}`}</title>
@@ -920,7 +925,10 @@ function TextMap({
             aria-label={`Select ${work.title}; term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(2) : "not compared to a selected work"}`}
             onClick={() => onSelect(work.id)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") onSelect(work.id);
+              if (event.key === "Enter" || event.key === " ") {
+                if (event.key === " ") event.preventDefault();
+                onSelect(work.id);
+              }
             }}
           >
             <title>{`${work.title} · cosine term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(3) : "not available"} to selected paper`}</title>

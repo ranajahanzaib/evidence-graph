@@ -2,6 +2,8 @@
 
 **Explore the connections behind scientific knowledge.**
 
+**Live Preview / Demo:** [evidence-graph.r4na.workers.dev](https://evidence-graph.r4na.workers.dev)
+
 EvidenceGraph is an open-source research exploration workspace. It searches scientific literature, maps confirmed citation relationships among loaded works, provides multiple complementary graph and bibliometric views, and keeps provider-reported metrics distinct from confirmed citation edges.
 
 ![EvidenceGraph Workspace Overview](docs/screenshots/overview.png)
