@@ -6,6 +6,7 @@ import {
   Network,
   Route,
   ScanSearch,
+  Users,
   Waves,
   Waypoints,
 } from "lucide-react";
@@ -16,6 +17,11 @@ import {
   findShortestCitationPath,
 } from "./citation-paths";
 import { deriveCitationRelationshipMetrics } from "./relationship-metrics";
+import {
+  deriveCitationFlows,
+  detectCitationCommunities,
+  type FlowDimension,
+} from "./community-analysis";
 
 export type ChartWork = {
   id: string;
@@ -39,7 +45,8 @@ export type ChartMode =
   | "textmap"
   | "distribution"
   | "relationships"
-  | "paths";
+  | "paths"
+  | "communities";
 
 const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "network", label: "Network", Icon: Network },
@@ -51,6 +58,7 @@ const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "distribution", label: "Citations", Icon: BarChart3 },
   { id: "relationships", label: "Shared relationships", Icon: Waypoints },
   { id: "paths", label: "Citation paths", Icon: Route },
+  { id: "communities", label: "Communities & flows", Icon: Users },
 ];
 
 const shortTitle = (title: string) =>
@@ -423,6 +431,221 @@ function VenueFlows({ works }: { works: ChartWork[] }) {
         rows={flows.map((flow) => [flow.from, flow.to, flow.count])}
       />
     </>
+  );
+}
+
+function CommunityAnalysisView({
+  works,
+  selectedId,
+  onSelect,
+  scopeLabel,
+}: {
+  works: ChartWork[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  scopeLabel: string;
+}) {
+  const [minimumSize, setMinimumSize] = useState(1);
+  const [dimension, setDimension] = useState<FlowDimension>("topic");
+  const [minimumFlow, setMinimumFlow] = useState(1);
+  const communities = useMemo(() => detectCitationCommunities(works), [works]);
+  const flowData = useMemo(
+    () => deriveCitationFlows(works, dimension),
+    [works, dimension],
+  );
+  const shownCommunities = communities.filter(
+    (community) => community.works.length >= minimumSize,
+  );
+  const shownFlows = flowData.flows
+    .filter((flow) => flow.edges.length >= minimumFlow)
+    .slice(0, 10);
+  const scope = scopeLabel;
+  const leftLabels = [...new Set(shownFlows.map((flow) => flow.from))];
+  const rightLabels = [...new Set(shownFlows.map((flow) => flow.to))];
+  const yFor = (name: string, values: string[]) =>
+    32 + values.indexOf(name) * (236 / Math.max(values.length - 1, 1));
+  const maxFlow = Math.max(1, ...shownFlows.map((flow) => flow.edges.length));
+
+  return (
+    <div className="community-analysis-view">
+      <p className="community-scope">
+        Scope: {scope}; {works.length} currently visible works and observed citation edges between them.
+      </p>
+      <section aria-labelledby="communities-heading">
+        <div className="community-heading-row">
+          <div>
+            <h3 id="communities-heading">Citation communities</h3>
+            <p>
+              Deterministic weakly connected components: citation direction is ignored for grouping, edges are unweighted, and isolated works form one-work components.
+            </p>
+          </div>
+          <label>
+            Minimum works
+            <select
+              value={minimumSize}
+              onChange={(event) => setMinimumSize(Number(event.target.value))}
+            >
+              {[1, 2, 5, 10].map((size) => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {shownCommunities.length ? (
+          <div className="chart-data-scroll" role="region" aria-label="Citation communities table" tabIndex={0}>
+            <table className="community-table">
+              <caption>
+                Algorithmically inferred communities in {scope}; labels are specific to this graph scope.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Community</th>
+                  <th scope="col">Works</th>
+                  <th scope="col">Internal directed citations</th>
+                  <th scope="col">Works with assigned topics</th>
+                  <th scope="col">Publications</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownCommunities.map((community, index) => (
+                  <tr key={community.id}>
+                    <th scope="row">Community {index + 1}</th>
+                    <td>{community.works.length}</td>
+                    <td>{community.internalEdges}</td>
+                    <td>{community.topicCoverage} of {community.works.length}</td>
+                    <td>
+                      <details>
+                        <summary>Show works</summary>
+                        <ul className="community-evidence-list">
+                          {community.works.slice(0, 100).map((work) => (
+                            <li key={work.id}>
+                              <button
+                                type="button"
+                                aria-pressed={work.id === selectedId}
+                                onClick={() => onSelect(work.id)}
+                              >
+                                {work.title}{work.topics?.length ? ` · ${work.topics[0]}` : " · Topic unavailable"}{work.venue ? ` · ${work.venue}` : " · Venue unavailable"}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        {community.works.length > 100 ? (
+                          <p>Showing 100 of {community.works.length} works.</p>
+                        ) : null}
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ChartEmpty message="No communities match the selected minimum size in this graph scope." />
+        )}
+      </section>
+      <section className="community-flow-section" aria-labelledby="citation-flows-heading">
+        <div className="community-heading-row">
+          <div>
+            <h3 id="citation-flows-heading">Cross-disciplinary citation flows</h3>
+            <p>
+              Flows group observed citing-to-cited work edges by one reported classification per work.
+            </p>
+          </div>
+          <div className="community-flow-filters">
+            <label>
+              Classification
+              <select
+                value={dimension}
+                onChange={(event) => setDimension(event.target.value as FlowDimension)}
+              >
+                <option value="topic">First reported topic</option>
+                <option value="venue">Publication venue</option>
+              </select>
+            </label>
+            <label>
+              Minimum citations
+              <select
+                value={minimumFlow}
+                onChange={(event) => setMinimumFlow(Number(event.target.value))}
+              >
+                {[1, 2, 5].map((count) => (
+                  <option key={count} value={count}>{count}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        <p className="community-coverage">
+          Classification coverage: {flowData.classifiedEdges} of {flowData.observedEdges} observed citation edges have the selected field on both endpoints. Edges without classifications remain unassigned, not zero.
+        </p>
+        {shownFlows.length ? (
+          <>
+            <div className="chart-canvas">
+              <svg viewBox="0 0 880 300" role="img" aria-labelledby="community-flow-title community-flow-desc">
+                <title id="community-flow-title">Observed citation flows by {dimension === "topic" ? "reported topic" : "publication venue"}</title>
+                <desc id="community-flow-desc">Directed lines run from the citing classification on the left to the cited classification on the right. Width reflects the number of observed citation edges.</desc>
+                <text x="225" y="18" textAnchor="end" className="chart-axis-label">Citing</text>
+                <text x="655" y="18" className="chart-axis-label">Cited</text>
+                {shownFlows.map((flow) => (
+                  <path
+                    key={`${flow.from}:${flow.to}`}
+                    d={`M 240 ${yFor(flow.from, leftLabels)} C 380 ${yFor(flow.from, leftLabels)}, 500 ${yFor(flow.to, rightLabels)}, 640 ${yFor(flow.to, rightLabels)}`}
+                    className="chart-flow"
+                    style={{ strokeWidth: 1.5 + (flow.edges.length / maxFlow) * 6 }}
+                  >
+                    <title>{`${flow.from} to ${flow.to}: ${flow.edges.length} observed citations`}</title>
+                  </path>
+                ))}
+                {leftLabels.map((label) => (
+                  <text key={`from:${label}`} x="228" y={yFor(label, leftLabels) + 4} textAnchor="end" className="chart-node-label">{shortNodeLabel(label)}</text>
+                ))}
+                {rightLabels.map((label) => (
+                  <text key={`to:${label}`} x="652" y={yFor(label, rightLabels) + 4} className="chart-node-label">{shortNodeLabel(label)}</text>
+                ))}
+              </svg>
+            </div>
+            <div className="chart-data-scroll" role="region" aria-label="Citation flows and source edges table" tabIndex={0}>
+              <table className="community-table">
+                <caption>Top {shownFlows.length} citation flows in {scope}, with source edges for drill-down</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Citing classification</th>
+                    <th scope="col">Cited classification</th>
+                    <th scope="col">Observed citations</th>
+                    <th scope="col">Underlying publication edges</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shownFlows.map((flow) => (
+                    <tr key={`${flow.from}:${flow.to}`}>
+                      <th scope="row">{flow.from}</th>
+                      <td>{flow.to}</td>
+                      <td>{flow.edges.length}</td>
+                      <td>
+                        <details>
+                          <summary>Show {Math.min(flow.edges.length, 100)} of {flow.edges.length} edges</summary>
+                          <ul className="community-evidence-list">
+                            {flow.edges.slice(0, 100).map((edge) => (
+                              <li key={`${edge.citingWorkId}:${edge.citedWorkId}`}>
+                                <button type="button" onClick={() => onSelect(edge.citingWorkId)}>{edge.citingTitle}</button>
+                                <span aria-hidden="true"> → </span>
+                                <button type="button" onClick={() => onSelect(edge.citedWorkId)}>{edge.citedTitle}</button>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <ChartEmpty message="No classified citation flows match this filter. Missing topic or venue data is not treated as a zero count." />
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -1521,11 +1744,13 @@ export function ResearchCharts({
   selectedId,
   onSelect,
   renderNetwork,
+  scopeLabel,
 }: {
   works: ChartWork[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   renderNetwork: () => ReactNode;
+  scopeLabel: string;
 }) {
   const [mode, setMode] = useState<ChartMode>("network");
   const hasVenuePairs = useMemo(() => {
@@ -1601,6 +1826,14 @@ export function ResearchCharts({
             selectedId={selectedId}
           />
         ) : null}
+        {mode === "communities" ? (
+          <CommunityAnalysisView
+            works={works}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            scopeLabel={scopeLabel}
+          />
+        ) : null}
         <WorkDataTable
           works={works}
           selectedId={selectedId}
@@ -1636,6 +1869,9 @@ export function ResearchCharts({
           : null}
         {mode === "paths"
           ? "Path results use only explicit citation edges whose endpoints are loaded. A complete search means complete within the loaded graph and configured limits, not proof about the full indexed corpus."
+          : null}
+        {mode === "communities"
+          ? "Communities are deterministic weak components inferred from observed citation links. Topic and venue flows use source-provided classifications and are scoped to the current visible works and active release or live result set."
           : null}
         {mode === "network"
           ? "Directed links come from OpenAlex reference records among loaded works."

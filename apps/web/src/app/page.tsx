@@ -327,6 +327,16 @@ export default function Home() {
       return true;
     });
   }, [response, graphWorks, openAccessOnly, yearFrom]);
+  const graphSources = [
+    ...new Set(
+      [response?.source, ...Object.values(expansionInfo).map((info) => info.source)].filter(
+        (value): value is string => Boolean(value),
+      ),
+    ),
+  ];
+  const graphScopeLabel = response
+    ? `Release ID ${response.datasetReleaseId ?? "unavailable"}; sources represented: ${graphSources.join(", ") || "unavailable"}`
+    : "No active search scope";
   const citationEdges = useMemo(() => {
     if (!response) return 0;
     const ids = new Set(visibleWorks.map((work) => work.id));
@@ -750,6 +760,7 @@ export default function Home() {
                 works={visibleWorks}
                 selectedId={selectedId}
                 onSelect={setSelectedId}
+                scopeLabel={graphScopeLabel}
                 renderNetwork={() => (
                   <>
                     <div className="graph-wrap">
