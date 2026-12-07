@@ -225,8 +225,12 @@ The Rust API exposes versioned, bounded endpoints:
 | :----- | :--------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- |
 | `GET`  | `/health`                                                                                            | Process liveness check.                                        |
 | `GET`  | `/ready`                                                                                             | Database readiness check.                                      |
+| `GET`  | `/openapi.json`                                                                                      | OpenAPI 3.1 contract for the implemented API.                  |
 | `GET`  | `/api/v1/search?q={query}&limit={1..50}`                                                             | Indexed text search across titles and abstracts.               |
-| `GET`  | `/api/v1/works/{id}/relationships?direction={references\|citations}&limit={1..50}&offset={0..10000}` | Bounded one-hop citation expansion within the indexed release. |
+| `GET`  | `/api/v1/works/{id}/relationships?direction={references\|citations}&limit={1..50}&cursor={cursor}` | Cursor-paged one-hop citation expansion within the indexed release. |
+
+Relationship pages also accept the legacy bounded `offset` parameter. See the
+[API guide](docs/api.md) for response fields, bounds, errors, and request IDs.
 
 The Cloudflare Worker provides same-origin proxy routes:
 

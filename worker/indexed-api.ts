@@ -1,0 +1,82 @@
+export interface IndexedWork {
+  id: string;
+  sourceId: string | null;
+  doi: string | null;
+  title: string;
+  year: number | null;
+  type: string | null;
+  providerCitedByCount: number | null;
+  authors: string[];
+  authorEntities: Array<{ id: string | null; name: string }>;
+  topics: string[];
+  venue: string | null;
+  openAccess: boolean | null;
+  retracted: boolean | null;
+  referencedWorks: string[];
+  abstract: string | null;
+}
+
+export interface IndexedSearchResponse {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number | null;
+  works: IndexedWork[];
+}
+
+export interface IndexedRelationshipResponse {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number;
+  works: IndexedWork[];
+  nextCursor: string | null;
+}
+
+export interface IndexedApiResult<T> {
+  data: T;
+  requestId: string | null;
+}
+
+async function requestJson<T>(
+  url: string,
+  signal: AbortSignal,
+): Promise<IndexedApiResult<T>> {
+  const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`Indexed API returned HTTP ${response.status}.`);
+  return {
+    data: (await response.json()) as T,
+    requestId: response.headers.get("x-request-id"),
+  };
+}
+
+export function fetchIndexedSearch(
+  apiBase: string,
+  query: string,
+  limit: number,
+  signal: AbortSignal,
+) {
+  const url = new URL("/api/v1/search", apiBase);
+  url.searchParams.set("q", query);
+  url.searchParams.set("limit", String(limit));
+  return requestJson<IndexedSearchResponse>(url.toString(), signal);
+}
+
+export function fetchIndexedRelationships(
+  apiBase: string,
+  workId: string,
+  direction: "references" | "citations",
+  limit: number,
+  options: { offset?: number; cursor?: string; signal: AbortSignal },
+) {
+  const url = new URL(
+    `/api/v1/works/${encodeURIComponent(workId)}/relationships`,
+    apiBase,
+  );
+  url.searchParams.set("direction", direction);
+  url.searchParams.set("limit", String(limit));
+  if (options.cursor) url.searchParams.set("cursor", options.cursor);
+  else if (options.offset !== undefined)
+    url.searchParams.set("offset", String(options.offset));
+  return requestJson<IndexedRelationshipResponse>(url.toString(), options.signal);
+}

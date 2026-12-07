@@ -8,7 +8,10 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, Path, Query, Request, State},
+    extract::{
+        ConnectInfo, Path, Query, Request, State,
+        rejection::{PathRejection, QueryRejection},
+    },
     http::{HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -141,6 +144,7 @@ struct RelationshipParams {
     direction: String,
     limit: Option<i64>,
     offset: Option<i64>,
+    cursor: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -152,7 +156,7 @@ enum RelationshipDirection {
 
 fn validate_relationship_params(
     params: RelationshipParams,
-) -> Result<(RelationshipDirection, i64, i64), &'static str> {
+) -> Result<(RelationshipDirection, i64, i64, Option<String>), &'static str> {
     let direction = match params.direction.as_str() {
         "references" => RelationshipDirection::References,
         "citations" => RelationshipDirection::Citations,
@@ -166,7 +170,16 @@ fn validate_relationship_params(
     if !(0..=10_000).contains(&offset) {
         return Err("Offset must be between 0 and 10000.");
     }
-    Ok((direction, limit, offset))
+    let cursor = params.cursor.map(|value| value.trim().to_owned());
+    if cursor.as_ref().is_some_and(|value| {
+        value.is_empty() || value.len() > MAX_WORK_ID_BYTES || value.chars().any(char::is_control)
+    }) {
+        return Err("Cursor must contain 1–256 bytes and no control characters.");
+    }
+    if cursor.is_some() && params.offset.is_some() {
+        return Err("Cursor and offset cannot be used together.");
+    }
+    Ok((direction, limit, offset, cursor))
 }
 
 fn validate_work_id(work_id: String) -> Result<String, &'static str> {
@@ -280,6 +293,8 @@ struct RelationshipResponse {
     dataset_release_id: Option<String>,
     total: i64,
     works: Vec<WorkResponse>,
+    #[serde(rename = "nextCursor")]
+    next_cursor: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -287,11 +302,87 @@ struct ApiError {
     error: String,
 }
 
+async fn openapi() -> Response {
+    match serde_json::from_str::<serde_json::Value>(include_str!("../../../docs/openapi.json")) {
+        Ok(specification) => Json(specification).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn request_id(request: Request, next: Next) -> Response {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut response = next.run(request).await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
+    response
+}
+
+async fn normalize_errors(request: Request, next: Next) -> Response {
+    let response = next.run(request).await;
+    let status = response.status();
+    let is_json = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("application/json"));
+    if !status.is_client_error() && !status.is_server_error() || is_json {
+        return response;
+    }
+
+    let message = match status {
+        StatusCode::REQUEST_TIMEOUT => "The request timed out.",
+        StatusCode::PAYLOAD_TOO_LARGE => "Request body exceeds the configured size limit.",
+        StatusCode::URI_TOO_LONG => "Request URI exceeds the configured size limit.",
+        StatusCode::TOO_MANY_REQUESTS => "Request limit exceeded. Try again shortly.",
+        StatusCode::NOT_FOUND => "The requested API route was not found.",
+        StatusCode::METHOD_NOT_ALLOWED => "This API route does not support that method.",
+        _ => "The request could not be completed.",
+    };
+    let mut normalized = api_error(status, message);
+    for name in [
+        axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        axum::http::header::ACCESS_CONTROL_ALLOW_METHODS,
+        axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS,
+        axum::http::header::VARY,
+        axum::http::header::RETRY_AFTER,
+    ] {
+        if let Some(value) = response.headers().get(&name) {
+            normalized.headers_mut().insert(name, value.clone());
+        }
+    }
+    normalized
+}
+
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         service: "evidencegraph-api",
     })
+}
+
+fn api_error(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        Json(ApiError {
+            error: message.to_owned(),
+        }),
+    )
+        .into_response()
+}
+
+async fn not_found() -> Response {
+    api_error(
+        StatusCode::NOT_FOUND,
+        "The requested API route was not found.",
+    )
+}
+
+async fn method_not_allowed() -> Response {
+    api_error(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "This API route does not support that method.",
+    )
 }
 
 async fn ready(State(state): State<AppState>) -> Response {
@@ -332,7 +423,14 @@ async fn ready(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn search(State(state): State<AppState>, Query(params): Query<SearchParams>) -> Response {
+async fn search(
+    State(state): State<AppState>,
+    params: Result<Query<SearchParams>, QueryRejection>,
+) -> Response {
+    let Query(params) = match params {
+        Ok(params) => params,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Query parameters are malformed."),
+    };
     let (query, limit) = match validate_search(params) {
         Ok(values) => values,
         Err(error) => {
@@ -475,9 +573,17 @@ async fn search(State(state): State<AppState>, Query(params): Query<SearchParams
 
 async fn relationships(
     State(state): State<AppState>,
-    Path(work_id): Path<String>,
-    Query(params): Query<RelationshipParams>,
+    path: Result<Path<String>, PathRejection>,
+    params: Result<Query<RelationshipParams>, QueryRejection>,
 ) -> Response {
+    let Path(work_id) = match path {
+        Ok(path) => path,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Work identifier is malformed."),
+    };
+    let Query(params) = match params {
+        Ok(params) => params,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Query parameters are malformed."),
+    };
     let work_id = match validate_work_id(work_id) {
         Ok(id) => id,
         Err(message) => {
@@ -490,7 +596,7 @@ async fn relationships(
                 .into_response();
         }
     };
-    let (direction, limit, offset) = match validate_relationship_params(params) {
+    let (direction, limit, offset, cursor) = match validate_relationship_params(params) {
         Ok(values) => values,
         Err(message) => {
             return (
@@ -545,12 +651,14 @@ async fn relationships(
         RelationshipDirection::References => (
             "SELECT count(*) FROM citations WHERE citing_work_id = $1",
             r#"SELECT cited_work_id FROM citations WHERE citing_work_id = $1
-               ORDER BY cited_work_id LIMIT $2 OFFSET $3"#,
+               AND ($2::text IS NULL OR cited_work_id > $2)
+               ORDER BY cited_work_id LIMIT $3 OFFSET $4"#,
         ),
         RelationshipDirection::Citations => (
             "SELECT count(*) FROM citations WHERE cited_work_id = $1",
             r#"SELECT citing_work_id FROM citations WHERE cited_work_id = $1
-               ORDER BY citing_work_id LIMIT $2 OFFSET $3"#,
+               AND ($2::text IS NULL OR citing_work_id > $2)
+               ORDER BY citing_work_id LIMIT $3 OFFSET $4"#,
         ),
     };
     let total = match sqlx::query_scalar::<_, i64>(count_sql)
@@ -570,9 +678,10 @@ async fn relationships(
                 .into_response();
         }
     };
-    let neighbor_ids = match sqlx::query_scalar::<_, String>(related_sql)
+    let mut neighbor_ids = match sqlx::query_scalar::<_, String>(related_sql)
         .bind(&resolved_id)
-        .bind(limit)
+        .bind(cursor.as_deref())
+        .bind(limit + 1)
         .bind(offset)
         .fetch_all(&pool)
         .await
@@ -589,6 +698,16 @@ async fn relationships(
                 .into_response();
         }
     };
+    let has_more = neighbor_ids.len() > limit as usize;
+    if has_more {
+        neighbor_ids.pop();
+    }
+    let next_cursor = if has_more {
+        neighbor_ids.last().cloned()
+    } else {
+        None
+    };
+
     let dataset_release_id = match sqlx::query_scalar::<_, String>(
         "SELECT id FROM dataset_releases WHERE published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1",
     )
@@ -681,6 +800,7 @@ async fn relationships(
         dataset_release_id,
         total,
         works,
+        next_cursor,
     })
     .into_response()
 }
@@ -736,16 +856,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cors = CorsLayer::new()
         .allow_origin(allowed_origin)
         .allow_methods([Method::GET])
-        .allow_headers([axum::http::header::ACCEPT, axum::http::header::CONTENT_TYPE]);
+        .allow_headers([axum::http::header::ACCEPT, axum::http::header::CONTENT_TYPE])
+        .expose_headers([axum::http::HeaderName::from_static("x-request-id")]);
     let app_state = AppState {
         pool,
         rate_limits: Arc::new(Mutex::new(HashMap::new())),
     };
     let app = Router::new()
+        .route("/openapi.json", get(openapi))
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/api/v1/search", get(search))
         .route("/api/v1/works/{work_id}/relationships", get(relationships))
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(rate_limit))
         .layer(RequestBodyLimitLayer::new(1024))
         .layer(axum::Extension(app_state.clone()))
@@ -756,7 +880,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
         .layer(CompressionLayer::new())
         .layer(cors)
-        .layer(TraceLayer::new_for_http());
+        .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn(normalize_errors))
+        .layer(middleware::from_fn(request_id));
 
     let address: SocketAddr = format!(
         "0.0.0.0:{}",
@@ -822,14 +948,16 @@ mod tests {
                 direction: "references".to_owned(),
                 limit: None,
                 offset: None,
+                cursor: None,
             }),
-            Ok((RelationshipDirection::References, 24, 0)),
+            Ok((RelationshipDirection::References, 24, 0, None)),
         );
         assert!(
             validate_relationship_params(RelationshipParams {
                 direction: "similarity".to_owned(),
                 limit: Some(24),
                 offset: None,
+                cursor: None,
             })
             .is_err()
         );
@@ -838,6 +966,7 @@ mod tests {
                 direction: "citations".to_owned(),
                 limit: Some(51),
                 offset: None,
+                cursor: None,
             })
             .is_err()
         );
@@ -846,14 +975,16 @@ mod tests {
                 direction: "citations".to_owned(),
                 limit: Some(50),
                 offset: Some(10_000),
+                cursor: None,
             }),
-            Ok((RelationshipDirection::Citations, 50, 10_000)),
+            Ok((RelationshipDirection::Citations, 50, 10_000, None)),
         );
         assert!(
             validate_relationship_params(RelationshipParams {
                 direction: "citations".to_owned(),
                 limit: Some(0),
                 offset: Some(0),
+                cursor: None,
             })
             .is_err()
         );
@@ -862,6 +993,7 @@ mod tests {
                 direction: "references".to_owned(),
                 limit: Some(24),
                 offset: Some(-1),
+                cursor: None,
             })
             .is_err()
         );
@@ -870,6 +1002,43 @@ mod tests {
                 direction: "references".to_owned(),
                 limit: Some(24),
                 offset: Some(10_001),
+                cursor: None,
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn cursor_pagination_is_validated_and_legacy_offset_remains_available() {
+        assert_eq!(
+            validate_relationship_params(RelationshipParams {
+                direction: "references".to_owned(),
+                limit: Some(10),
+                offset: None,
+                cursor: Some("work-abc".to_owned()),
+            }),
+            Ok((
+                RelationshipDirection::References,
+                10,
+                0,
+                Some("work-abc".to_owned())
+            )),
+        );
+        assert!(
+            validate_relationship_params(RelationshipParams {
+                direction: "references".to_owned(),
+                limit: Some(10),
+                offset: Some(5),
+                cursor: Some("work-abc".to_owned()),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_relationship_params(RelationshipParams {
+                direction: "references".to_owned(),
+                limit: Some(10),
+                offset: Some(0),
+                cursor: Some("work-abc".to_owned()),
             })
             .is_err()
         );
@@ -909,5 +1078,32 @@ mod tests {
             consume_rate_limit(&mut buckets, ip, now + std::time::Duration::from_secs(60)),
             RateDecision::Allowed,
         );
+    }
+
+    #[test]
+    fn published_openapi_contract_covers_implemented_routes_and_response_fields() {
+        let contract: serde_json::Value =
+            serde_json::from_str(include_str!("../../../docs/openapi.json")).unwrap();
+        assert_eq!(contract["openapi"], "3.1.0");
+        let paths = contract["paths"].as_object().unwrap();
+        for path in [
+            "/openapi.json",
+            "/health",
+            "/ready",
+            "/api/v1/search",
+            "/api/v1/works/{work_id}/relationships",
+        ] {
+            assert!(
+                paths.get(path).and_then(|item| item.get("get")).is_some(),
+                "contract omits GET {path}"
+            );
+        }
+        assert!(
+            contract["components"]["schemas"]["RelationshipResponse"]["properties"]
+                .get("nextCursor")
+                .is_some()
+        );
+        assert!(contract["components"]["headers"].get("RequestId").is_some());
+        assert!(contract["paths"]["/api/v1/search"]["get"]["responses"]["200"]["headers"]["X-Request-Id"].is_object());
     }
 }
