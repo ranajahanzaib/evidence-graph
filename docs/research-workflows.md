@@ -41,6 +41,25 @@ semantic or hybrid retrieval are not connected.
 | Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
 | Communities & flows    | Loaded citation edges, topics, and venues      | Weak components are inferred; topic and venue labels remain source assigned. |
 | Compare works          | Two to four returned works and the loaded graph | Source metadata, provider citation totals, observed edges, shared references and loaded shared citers are distinct measures. Semantic similarity is unavailable without embeddings. |
+| Graph metrics          | Indexed release and up to 250 loaded works       | Directed degree, PageRank, betweenness, directed density, degree distribution, local clustering, greedy modularity communities, cross-community edges, and citation age over in-scope observed edges. |
+
+Graph metrics are calculated on the client from the loaded indexed graph and
+show the release, scope, and calculation time. Citation age is citing
+publication year minus cited publication year and is reported only for edges
+with both years; negative values are counted as chronology anomalies. PageRank
+uses directed unweighted edges, damping 0.85, uniform dangling-node handling,
+and stops at L1 difference below 1e-10 or after 100 iterations. Betweenness is
+normalized directed Brandes centrality over ordered node pairs. Clustering is
+the mean local coefficient on the undirected projection over works with at
+least two distinct neighbors. Greedy modularity merges communities only when
+the measured modularity gain is positive; cross-community counts keep citation
+direction. Directed degree assortativity is the Pearson correlation between
+citing-work out-degree and cited-work in-degree across observed edges; it is
+unavailable when there are fewer than two edges or either series has zero
+variance. Algorithms are deterministic and use no random seed. Graphs above
+250 works are not calculated. Historical edge snapshots and a documented
+citation-burst baseline are unavailable, so the workspace does not report
+temporal change or burst scores.
 
 The comparison workspace reports missing fields as unavailable, shows citation
 neighborhoods only within the loaded graph, and labels reference IDs outside
