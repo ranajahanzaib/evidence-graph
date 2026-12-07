@@ -295,6 +295,7 @@ export default function Home() {
     "references" | "citations" | null
   >(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [comparisonIds, setComparisonIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAbstract, setShowAbstract] = useState(false);
@@ -379,6 +380,7 @@ export default function Home() {
       setExpansionError(null);
       setExpansionErrorDirection(null);
       setSelectedId(data.works[0]?.id ?? null);
+      setComparisonIds([]);
       setShowAbstract(false);
       setOpenAccessOnly(false);
       setYearFrom("");
@@ -484,6 +486,11 @@ export default function Home() {
     const params = new URLSearchParams(initialSearch.current);
     const initialQuery = params.get("q")?.trim();
     const requestedWork = params.get("work");
+    const requestedComparison = params
+      .getAll("compare")
+      .slice(0, 4)
+      .filter((id) => id.length > 0 && id.length <= 256 && !/[\u0000-\u001f\u007f]/.test(id));
+    setComparisonIds(requestedComparison);
     if (!initialQuery || initialQuery.length < 2) return;
     setQuery(initialQuery);
     setLoading(true);
@@ -761,6 +768,18 @@ export default function Home() {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 scopeLabel={graphScopeLabel}
+                comparisonWorks={response?.works ?? []}
+                comparisonGraphWorks={visibleWorks}
+                comparisonIds={comparisonIds}
+                onComparisonIdsChange={setComparisonIds}
+                query={query}
+                source={response?.source ?? "Unavailable"}
+                retrievedAt={response?.retrievedAt ?? null}
+                datasetReleaseId={response?.datasetReleaseId ?? null}
+                filters={[
+                  openAccessOnly ? "Open access only" : null,
+                  yearFrom ? `From year ${yearFrom}` : null,
+                ].filter(Boolean).join("; ") || "No filters"}
                 renderNetwork={() => (
                   <>
                     <div className="graph-wrap">

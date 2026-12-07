@@ -2464,6 +2464,152 @@ a {
   color: #c8e1ce;
   text-decoration-color: #a3b8a9;
 }
+.publication-comparison {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  color: #35483e;
+  background: #fff;
+  border: 1px solid #dfe6e0;
+  border-radius: 8px;
+}
+.comparison-header,
+.comparison-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.comparison-header h3,
+.comparison-neighborhoods h4 {
+  margin: 0 0 6px;
+}
+.comparison-header p,
+.comparison-definition,
+.comparison-neighborhoods > p {
+  margin: 0;
+  color: #58695f;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.comparison-actions button,
+.comparison-view-tabs button,
+.comparison-missing button {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid #cbd8ce;
+  border-radius: 5px;
+  background: #f7faf8;
+  color: #284a3e;
+  font: inherit;
+  cursor: pointer;
+}
+.comparison-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.comparison-selection {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #dfe6e0;
+  border-radius: 6px;
+}
+.comparison-selection legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.comparison-work-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.comparison-work-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px;
+  border: 1px solid #e1e9e3;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.comparison-work-options input { margin-top: 4px; }
+.comparison-work-options span { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.comparison-work-options small { display: block; margin-top: 4px; color: #68796e; }
+.comparison-view-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.comparison-view-tabs button[aria-pressed="true"] {
+  background: #284a3e;
+  border-color: #284a3e;
+  color: white;
+}
+.comparison-table { min-width: 720px; }
+.comparison-table th,
+.comparison-table td { overflow-wrap: anywhere; }
+.comparison-relationships,
+.comparison-neighborhoods { display: grid; gap: 12px; }
+.comparison-neighborhoods details,
+.comparison-relationships details {
+  padding: 9px 11px;
+  border: 1px solid #dfe6e0;
+  border-radius: 5px;
+}
+.comparison-neighbor-list { margin-bottom: 0; padding-left: 22px; }
+.comparison-neighbor-list button,
+.comparison-relationships td button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #284a3e;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.comparison-missing,
+.comparison-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #58695f;
+  font-size: 14px;
+}
+.comparison-missing p { flex-basis: 100%; margin: 0; }
+.theme-dark .publication-comparison {
+  color: #d1ddd4;
+  background: #1a231e;
+  border-color: #405147;
+}
+.theme-dark .comparison-header p,
+.theme-dark .comparison-definition,
+.theme-dark .comparison-neighborhoods > p,
+.theme-dark .comparison-work-options small,
+.theme-dark .comparison-missing,
+.theme-dark .comparison-message { color: #a9b9ad; }
+.theme-dark .comparison-actions button,
+.theme-dark .comparison-view-tabs button,
+.theme-dark .comparison-missing button {
+  color: #c8e1ce;
+  background: #26352c;
+  border-color: #405147;
+}
+.theme-dark .comparison-view-tabs button[aria-pressed="true"] {
+  color: #152019;
+  background: #a9d0b5;
+}
+.theme-dark .comparison-selection,
+.theme-dark .comparison-work-options label,
+.theme-dark .comparison-neighborhoods details,
+.theme-dark .comparison-relationships details { border-color: #405147; }
+.theme-dark .comparison-relationships td button,
+.theme-dark .comparison-neighbor-list button { color: #c8e1ce; }
+@media (max-width: 700px) {
+  .comparison-header { flex-direction: column; }
+  .comparison-actions { width: 100%; }
+  .comparison-actions button { flex: 1; }
+  .publication-comparison { padding: 12px; }
+}
 .theme-dark :focus-visible {
   outline-color: #f0c46b;
 }

@@ -40,6 +40,14 @@ semantic or hybrid retrieval are not connected.
 | Shared relationships   | Currently loaded citation edges and references | Separate co-citation and bibliographic-coupling metrics with their evidence. |
 | Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
 | Communities & flows    | Loaded citation edges, topics, and venues      | Weak components are inferred; topic and venue labels remain source assigned. |
+| Compare works          | Two to four returned works and the loaded graph | Source metadata, provider citation totals, observed edges, shared references and loaded shared citers are distinct measures. Semantic similarity is unavailable without embeddings. |
+
+The comparison workspace reports missing fields as unavailable, shows citation
+neighborhoods only within the loaded graph, and labels reference IDs outside
+that graph. Share links restore the search and selected IDs when those records
+are returned again. JSON exports include source, retrieval, release, filter,
+scope, and measure definitions; they exclude abstracts. A missing direct edge
+does not establish that no citation exists outside the returned source records.
 
 The screenshots in [`docs/screenshots`](screenshots/) are captures of the
 running workspace with returned publication records. Their displayed counts
