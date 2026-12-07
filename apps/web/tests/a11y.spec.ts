@@ -1,8 +1,35 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import openAlexFixture from "./fixtures/openalex-works.json";
+import { deriveCitationRelationshipMetrics } from "../src/app/relationship-metrics";
 
 const works = openAlexFixture.records;
+
+test("co-citation and bibliographic coupling use separate source evidence", () => {
+  const { coCitation, bibliographicCoupling } =
+    deriveCitationRelationshipMetrics(works);
+  const bert = "https://openalex.org/W2963341956";
+  const sentenceBert = "https://openalex.org/W2971193649";
+  const coCitationPair = coCitation.find(
+    (pair) =>
+      pair.firstWorkId === bert && pair.secondWorkId === sentenceBert,
+  );
+  const couplingPair = bibliographicCoupling.find(
+    (pair) =>
+      pair.firstWorkId === bert && pair.secondWorkId === sentenceBert,
+  );
+
+  expect(coCitationPair?.sharedEvidence).toEqual([
+    "https://openalex.org/W4385474529",
+  ]);
+  expect(coCitationPair?.sharedCount).toBe(1);
+  expect(couplingPair?.sharedEvidence).toEqual([
+    "https://openalex.org/W1486649854",
+  ]);
+  expect(couplingPair?.sharedCount).toBe(1);
+  expect(couplingPair?.jaccard).toBe(0.5);
+  expect(couplingPair?.cosine).toBeCloseTo(1 / Math.sqrt(2));
+});
 
 async function loadWorkspace(page: Page) {
   await page.route("**/api/search**", async (route) =>
@@ -93,6 +120,7 @@ test("chart modes, keyboard selection, filters, inspector, and theme are accessi
     "Author · topic · venue",
     "Text map",
     "Citations",
+    "Shared relationships",
   ]) {
     await page
       .getByRole("group", { name: "Research visualizations" })
@@ -100,6 +128,13 @@ test("chart modes, keyboard selection, filters, inspector, and theme are accessi
       .click();
     await expectAccessible(page);
   }
+
+  await expect(
+    page.getByRole("heading", { name: "Observed co-citation" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Bibliographic coupling" }),
+  ).toBeVisible();
 
   await page
     .getByRole("group", { name: "Research visualizations" })
@@ -118,7 +153,7 @@ test("chart modes, keyboard selection, filters, inspector, and theme are accessi
 
   await page.getByRole("button", { name: "Show result filters" }).click();
   await page.getByLabel("From year").fill("2019");
-  await expect(page.getByText("2 of 3 returned works")).toBeVisible();
+  await expect(page.getByText("3 of 4 returned works")).toBeVisible();
   await expectAccessible(page);
 
   await page.getByRole("button", { name: "Switch to dark theme" }).click();

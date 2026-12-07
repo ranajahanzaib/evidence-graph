@@ -5,7 +5,7 @@
     "retrievedAt": "2026-12-07",
     "license": "CC0 1.0 Universal",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "referenceProjection": "Only verified reference IDs within this three-work fixture are retained. Omitted references are outside this test fixture and remain unknown to these checks."
+    "referenceProjection": "Only verified shared reference IDs and loaded citation targets needed for these tests are retained. Omitted references are outside this test fixture and remain unknown to these checks."
   },
   "records": [
     {
@@ -78,7 +78,10 @@
       "venue": "Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT)",
       "openAccess": true,
       "retracted": false,
-      "referencedWorks": ["https://openalex.org/W2626778328"]
+      "referencedWorks": [
+        "https://openalex.org/W2626778328",
+        "https://openalex.org/W1486649854"
+      ]
     },
     {
       "id": "https://openalex.org/W2971193649",
@@ -100,7 +103,48 @@
       "venue": "TUbilio (Technical University of Darmstadt)",
       "openAccess": true,
       "retracted": false,
-      "referencedWorks": []
+      "referencedWorks": ["https://openalex.org/W1486649854"]
+    },
+    {
+      "id": "https://openalex.org/W4385474529",
+      "sourceId": "https://openalex.org/W4385474529",
+      "doi": "https://doi.org/10.48550/arxiv.2307.16789",
+      "title": "ToolLLM: Facilitating Large Language Models to Master 16000+ Real-world APIs",
+      "year": 2024,
+      "providerCitedByCount": 2898,
+      "authors": [
+        "Qin, Yujia",
+        "Shihao Liang",
+        "Yining Ye",
+        "Kunlun Zhu",
+        "Lan Yan",
+        "Yaxi Lu",
+        "Yankai Lin",
+        "Xin Cong",
+        "Xiangru Tang",
+        "Bill Qian",
+        "Sihan Zhao",
+        "Hong, Lauren",
+        "Runchu Tian",
+        "Ruobing Xie",
+        "Jie Zhou",
+        "Mark Gerstein",
+        "Dahai Li",
+        "Zhiyuan Liu",
+        "Maosong Sun"
+      ],
+      "topics": [
+        "Topic Modeling",
+        "Natural Language Processing Techniques",
+        "Information Retrieval and Search Behavior"
+      ],
+      "venue": "International Conference on Learning Representations",
+      "openAccess": true,
+      "retracted": false,
+      "referencedWorks": [
+        "https://openalex.org/W2963341956",
+        "https://openalex.org/W2971193649"
+      ]
     }
   ]
 }

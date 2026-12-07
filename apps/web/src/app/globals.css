@@ -2510,6 +2510,100 @@ a {
 .theme-dark .results-footnote > span:last-child {
   color: #b9c7bd !important;
 }
+.relationship-view {
+  padding: 8px 14px 16px;
+}
+.relationship-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 6px 0 10px;
+  color: #43564b;
+  font-size: 13px;
+}
+.relationship-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.relationship-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1;
+}
+.relationship-badge.co-citation,
+.relationship-table.co-citation .relationship-badge {
+  background: #fbe7dd;
+  color: #8b391c;
+}
+.relationship-badge.bibliographic-coupling,
+.relationship-table.bibliographic-coupling .relationship-badge {
+  background: #e2efe5;
+  color: #285a3c;
+}
+.relationship-legend .relationship-badge.co-citation {
+  border-radius: 50%;
+}
+.relationship-legend .relationship-badge.bibliographic-coupling {
+  transform: rotate(45deg);
+}
+.relationship-method {
+  max-width: 1000px;
+  margin: 0 0 12px;
+  color: #43564b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.relationship-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #dfe6e0;
+}
+.relationship-section h3 {
+  margin: 0 0 8px;
+  color: #263d31;
+  font-size: 16px;
+}
+.relationship-table tbody th {
+  min-width: 300px;
+}
+.relationship-pair {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.relationship-table.co-citation .relationship-pair > .relationship-badge {
+  border-radius: 50%;
+}
+.relationship-table.bibliographic-coupling .relationship-pair > .relationship-badge {
+  transform: rotate(45deg);
+}
+.theme-dark .relationship-legend,
+.theme-dark .relationship-method {
+  color: #c2d0c6;
+}
+.theme-dark .relationship-section {
+  border-color: #405147;
+}
+.theme-dark .relationship-section h3 {
+  color: #e1eae4;
+}
+.theme-dark .relationship-badge.co-citation,
+.theme-dark .relationship-table.co-citation .relationship-badge {
+  background: #4c3026;
+  color: #ffccb6;
+}
+.theme-dark .relationship-badge.bibliographic-coupling,
+.theme-dark .relationship-table.bibliographic-coupling .relationship-badge {
+  background: #293f31;
+  color: #c4e4cb;
+}
 .theme-dark .chart-point-label {
   fill: #c0d1c6;
   stroke: #1e2722;

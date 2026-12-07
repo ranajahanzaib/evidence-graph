@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
+import { deriveCitationRelationshipMetrics } from "./relationship-metrics";
 
 export type ChartWork = {
   id: string;
@@ -31,7 +32,8 @@ export type ChartMode =
   | "metadata"
   | "alluvial"
   | "textmap"
-  | "distribution";
+  | "distribution"
+  | "relationships";
 
 const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "network", label: "Network", Icon: Network },
@@ -41,6 +43,7 @@ const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "alluvial", label: "Author · topic · venue", Icon: Waves },
   { id: "textmap", label: "Text map", Icon: ScanSearch },
   { id: "distribution", label: "Citations", Icon: BarChart3 },
+  { id: "relationships", label: "Shared relationships", Icon: Waypoints },
 ];
 
 const shortTitle = (title: string) =>
@@ -1277,6 +1280,126 @@ function ChartEmpty({ message }: { message: string }) {
   );
 }
 
+function RelationshipMetricsTable({
+  kind,
+  relationships,
+  workTitles,
+}: {
+  kind: "co-citation" | "bibliographic-coupling";
+  relationships: ReturnType<typeof deriveCitationRelationshipMetrics>["coCitation"];
+  workTitles: Map<string, string>;
+}) {
+  const coCitation = kind === "co-citation";
+  const relationLabel = coCitation ? "Co-citation" : "Bibliographic coupling";
+  const evidenceLabel = coCitation ? "Shared citing works" : "Shared references";
+  return (
+    <div
+      className="chart-data-scroll"
+      role="region"
+      aria-label={`${relationLabel} metrics table`}
+      tabIndex={0}
+    >
+      <table className={`relationship-table ${kind}`}>
+        <caption>{relationLabel} metrics in the returned work scope</caption>
+        <thead>
+          <tr>
+            <th scope="col">Work pair</th>
+            <th scope="col">Shared count</th>
+            <th scope="col">Jaccard strength</th>
+            <th scope="col">Cosine strength</th>
+            <th scope="col">{evidenceLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {relationships.map((relationship) => (
+            <tr key={`${relationship.firstWorkId}:${relationship.secondWorkId}`}>
+              <th scope="row">
+                <span className="relationship-pair">
+                  <span className="relationship-badge" aria-hidden="true">
+                    {coCitation ? "●" : "◆"}
+                  </span>
+                  <span className="visually-hidden">{relationLabel}: </span>
+                  {relationship.firstWorkTitle} ↔ {relationship.secondWorkTitle}
+                </span>
+              </th>
+              <td>{relationship.sharedCount}</td>
+              <td>{relationship.jaccard.toFixed(3)}</td>
+              <td>{relationship.cosine.toFixed(3)}</td>
+              <td>
+                {relationship.sharedEvidence
+                  .map((id) => workTitles.get(id) ?? id)
+                  .join(", ")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SharedRelationships({
+  coCitation,
+  bibliographicCoupling,
+  works,
+}: {
+  coCitation: ReturnType<typeof deriveCitationRelationshipMetrics>["coCitation"];
+  bibliographicCoupling: ReturnType<typeof deriveCitationRelationshipMetrics>["bibliographicCoupling"];
+  works: ChartWork[];
+}) {
+  const workTitles = new Map(works.map((work) => [work.id, work.title]));
+  return (
+    <div className="relationship-view">
+      <div className="relationship-legend" aria-label="Relationship type legend">
+        <span>
+          <i className="relationship-badge co-citation" aria-hidden="true">
+            ●
+          </i>
+          Co-citation: returned works cited by the same returned publication
+        </span>
+        <span>
+          <i className="relationship-badge bibliographic-coupling" aria-hidden="true">
+            ◆
+          </i>
+          Bibliographic coupling: returned works with shared reported references
+        </span>
+      </div>
+      <p className="relationship-method">
+        Jaccard strength is the shared count divided by the union of each
+        relationship set. Cosine strength is the shared count divided by the
+        square root of the product of set sizes. Both range from 0 to 1.
+      </p>
+      <section className="relationship-section" aria-labelledby="co-citation-heading">
+        <h3 id="co-citation-heading">Observed co-citation</h3>
+        {coCitation.length ? (
+          <RelationshipMetricsTable
+            kind="co-citation"
+            relationships={coCitation}
+            workTitles={workTitles}
+          />
+        ) : (
+          <ChartEmpty message="No pair of returned works shares a returned citing work in this scope." />
+        )}
+      </section>
+      <section
+        className="relationship-section"
+        aria-labelledby="bibliographic-coupling-heading"
+      >
+        <h3 id="bibliographic-coupling-heading">Bibliographic coupling</h3>
+        {bibliographicCoupling.length ? (
+          <RelationshipMetricsTable
+            kind="bibliographic-coupling"
+            relationships={bibliographicCoupling}
+            workTitles={workTitles}
+          />
+        ) : (
+          <ChartEmpty message="No pair of returned works shares a reported reference in this scope." />
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function ResearchCharts({
   works,
   selectedId,
@@ -1299,6 +1422,10 @@ export function ResearchCharts({
   }, [works]);
   const hasMetadataPaths = works.some(
     (work) => work.venue && work.topics?.length && work.authors.length,
+  );
+  const relationshipMetrics = useMemo(
+    () => deriveCitationRelationshipMetrics(works),
+    [works],
   );
 
   return (
@@ -1341,6 +1468,13 @@ export function ResearchCharts({
         {mode === "distribution" ? (
           <CitationDistribution works={works} />
         ) : null}
+        {mode === "relationships" ? (
+          <SharedRelationships
+            coCitation={relationshipMetrics.coCitation}
+            bibliographicCoupling={relationshipMetrics.bibliographicCoupling}
+            works={works}
+          />
+        ) : null}
         <WorkDataTable
           works={works}
           selectedId={selectedId}
@@ -1370,6 +1504,9 @@ export function ResearchCharts({
           : null}
         {mode === "distribution"
           ? "Counts are reported by OpenAlex and can include works outside this view. They are not a measure of research quality."
+          : null}
+        {mode === "relationships"
+          ? "Co-citation counts use citing works returned in this view. Bibliographic coupling uses OpenAlex reference IDs reported on returned works, including references to works outside this view. A pair omitted from either table may reflect partial source or graph coverage; it does not establish that the relationship is absent from the full corpus."
           : null}
         {mode === "network"
           ? "Directed links come from OpenAlex reference records among loaded works."
