@@ -22,6 +22,10 @@ import {
   detectCitationCommunities,
   type FlowDimension,
 } from "./community-analysis";
+import {
+  derivePublicationComparison,
+  type ComparisonWork,
+} from "./publication-comparison";
 
 export type ChartWork = {
   id: string;
@@ -46,7 +50,8 @@ export type ChartMode =
   | "distribution"
   | "relationships"
   | "paths"
-  | "communities";
+  | "communities"
+  | "comparison";
 
 const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "network", label: "Network", Icon: Network },
@@ -59,6 +64,7 @@ const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "relationships", label: "Shared relationships", Icon: Waypoints },
   { id: "paths", label: "Citation paths", Icon: Route },
   { id: "communities", label: "Communities & flows", Icon: Users },
+  { id: "comparison", label: "Compare works", Icon: GitBranch },
 ];
 
 const shortTitle = (title: string) =>
@@ -1739,18 +1745,313 @@ function SharedRelationships({
   );
 }
 
+function PublicationComparisonView({
+  comparisonWorks,
+  graphWorks,
+  comparisonIds,
+  onComparisonIdsChange,
+  selectedId,
+  onSelect,
+  query,
+  source,
+  retrievedAt,
+  datasetReleaseId,
+  scopeLabel,
+  filters,
+}: {
+  comparisonWorks: ComparisonWork[];
+  graphWorks: ComparisonWork[];
+  comparisonIds: string[];
+  onComparisonIdsChange: (ids: string[]) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  query: string;
+  source: string;
+  retrievedAt: string | null;
+  datasetReleaseId: string | null;
+  scopeLabel: string;
+  filters: string;
+}) {
+  const [view, setView] = useState<"metadata" | "timeline" | "graph" | "relationships">("metadata");
+  const [message, setMessage] = useState("");
+  const selectedWorks = comparisonIds
+    .map((id) => comparisonWorks.find((work) => work.id === id))
+    .filter((work): work is ComparisonWork => Boolean(work));
+  const availableIds = new Set(comparisonWorks.map((work) => work.id));
+  const missingIds = comparisonIds.filter((id) => !availableIds.has(id));
+  const comparison = useMemo(
+    () => derivePublicationComparison(selectedWorks, graphWorks),
+    [selectedWorks, graphWorks],
+  );
+  const workById = new Map([...graphWorks, ...comparisonWorks].map((work) => [work.id, work]));
+
+  const toggleWork = (workId: string, checked: boolean) => {
+    if (checked) {
+      if (!comparisonIds.includes(workId) && comparisonIds.length < 4) {
+        onComparisonIdsChange([...comparisonIds, workId]);
+      }
+    } else {
+      onComparisonIdsChange(comparisonIds.filter((id) => id !== workId));
+    }
+    setMessage("");
+  };
+
+  const comparisonUrl = () => {
+    const params = new URLSearchParams();
+    params.set("q", query);
+    selectedWorks.forEach((work) => params.append("compare", work.id));
+    return `${window.location.origin}/?${params.toString()}`;
+  };
+
+  const copyComparisonLink = async () => {
+    const url = comparisonUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage("Comparison link copied.");
+    } catch {
+      setMessage(`Clipboard unavailable. Copy this link: ${url}`);
+    }
+  };
+
+  const exportComparison = () => {
+    const exportData = {
+      schemaVersion: 1,
+      provenance: {
+        generatedAt: new Date().toISOString(),
+        query,
+        source,
+        retrievedAt,
+        datasetReleaseId,
+        graphScope: scopeLabel,
+        filters,
+        licensing: "Metadata and identifiers only; consult the listed source for applicable licensing terms.",
+      },
+      definitions: {
+        providerCitedByCount: "Provider-reported total; may include works outside the loaded graph.",
+        observedCitationEdges: "Explicit reference IDs reported by either selected work that point to the other selected work.",
+        sharedReferences: "Intersection of the selected works' reported referenced-work IDs; targets may be outside the loaded graph.",
+        sharedCiters: "Third-party works in the loaded graph that report references to both selected works.",
+        neighborhoods: "Incoming and outgoing citation edges whose endpoints are both in the current graph scope.",
+        semanticSimilarity: "Unavailable because this workspace contains no semantic embeddings.",
+      },
+      works: selectedWorks.map((work) => ({
+        id: work.id,
+        sourceId: work.sourceId ?? null,
+        title: work.title,
+        doi: work.doi,
+        year: work.year,
+        type: work.type,
+        authors: work.authors,
+        topics: work.topics ?? null,
+        venue: work.venue,
+        providerCitedByCount: work.providerCitedByCount,
+        openAccess: work.openAccess,
+        retracted: work.retracted,
+        referencedWorks: work.referencedWorks,
+      })),
+      pairComparisons: comparison.pairs,
+      citationNeighborhoods: comparison.neighborhoods,
+    };
+    const file = new Blob([JSON.stringify(exportData, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "evidencegraph-publication-comparison.json";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <section className="publication-comparison" aria-labelledby="comparison-heading">
+      <div className="comparison-header">
+        <div>
+          <h3 id="comparison-heading">Publication comparison</h3>
+          <p>
+            Select two to four returned works. Scope: {scopeLabel}. Provider citation totals and observed graph edges are reported separately.
+          </p>
+        </div>
+        <div className="comparison-actions">
+          <button type="button" disabled={selectedWorks.length < 2} onClick={() => void copyComparisonLink()}>
+            Share comparison
+          </button>
+          <button type="button" disabled={selectedWorks.length < 2} onClick={exportComparison}>
+            Export JSON
+          </button>
+        </div>
+      </div>
+      <fieldset className="comparison-selection">
+        <legend>Select up to four publications from this result set ({comparisonIds.length}/4 selected)</legend>
+        {comparisonWorks.length ? (
+          <div className="comparison-work-options">
+            {comparisonWorks.map((work) => {
+              const checked = comparisonIds.includes(work.id);
+              return (
+                <label key={work.id}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={!checked && comparisonIds.length >= 4}
+                    onChange={(event) => toggleWork(work.id, event.target.checked)}
+                  />
+                  <span>{work.title}<small>{work.year ?? "Year unavailable"} · {work.authors[0] ?? "Authors unavailable"}</small></span>
+                </label>
+              );
+            })}
+          </div>
+        ) : (
+          <ChartEmpty message="Search for publications before starting a comparison." />
+        )}
+      </fieldset>
+      {missingIds.length ? (
+        <div className="comparison-missing" role="status">
+          <p>{missingIds.length} comparison item(s) from the shared link are not in this search result set. They are not substituted with different records.</p>
+          {missingIds.map((id) => <button key={id} type="button" onClick={() => onComparisonIdsChange(comparisonIds.filter((item) => item !== id))}>Remove unavailable item {id}</button>)}
+        </div>
+      ) : null}
+      {selectedWorks.length < 2 ? (
+        <ChartEmpty message="Select at least two publications to compare their metadata and citation evidence." />
+      ) : (
+        <>
+          <div className="comparison-view-tabs" role="group" aria-label="Comparison views">
+            {([
+              ["metadata", "Metadata"],
+              ["relationships", "Relationships"],
+              ["timeline", "Timeline"],
+              ["graph", "Citation graph"],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>
+            ))}
+          </div>
+          {view === "metadata" ? (
+            <>
+              <p className="comparison-definition">Fields come from the listed source records. A provider-reported citation total may include works outside this graph; it is not a count of the visible observed edges. Missing source fields are shown as unavailable.</p>
+              <div className="chart-data-scroll" role="region" aria-label="Publication metadata comparison" tabIndex={0}>
+                <table className="comparison-table">
+                  <caption>Metadata comparison. Missing provider fields are labeled unavailable.</caption>
+                  <thead><tr><th scope="col">Field</th>{selectedWorks.map((work) => <th scope="col" key={work.id}>{work.title}</th>)}</tr></thead>
+                  <tbody>
+                    {([
+                      ["Publication year", (work: ComparisonWork) => work.year ?? "Unavailable"],
+                      ["Document type", (work: ComparisonWork) => work.type?.replaceAll("_", " ") ?? "Unavailable"],
+                      ["Authors", (work: ComparisonWork) => work.authors.length ? work.authors.join("; ") : "Unavailable"],
+                      ["Venue", (work: ComparisonWork) => work.venue ?? "Unavailable"],
+                      ["Reported topics", (work: ComparisonWork) => work.topics?.length ? work.topics.join("; ") : "Unavailable"],
+                      ["DOI", (work: ComparisonWork) => work.doi ?? "Unavailable"],
+                      ["Provider-reported citations", (work: ComparisonWork) => work.providerCitedByCount?.toLocaleString() ?? "Unavailable"],
+                      ["Open access", (work: ComparisonWork) => work.openAccess === null ? "Unavailable" : work.openAccess ? "Yes" : "No"],
+                      ["Retraction status", (work: ComparisonWork) => work.retracted === null ? "Unavailable" : work.retracted ? "Retracted" : "Not reported as retracted"],
+                      ["Source work ID", (work: ComparisonWork) => work.sourceId ?? "Unavailable"],
+                    ] as Array<[string, (work: ComparisonWork) => string]>).map(([field, value]) => (
+                      <tr key={field}><th scope="row">{field}</th>{selectedWorks.map((work) => <td key={work.id}>{value(work)}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : null}
+          {view === "relationships" ? (
+            <div className="comparison-relationships">
+              <p className="comparison-definition">
+                Direct citation shows whether one selected work reports the other as a reference in the returned source records. No direct edge reported does not prove absence outside those records. Shared references use the intersection of reported reference IDs. Shared citers count only third-party works in the currently loaded graph. Semantic similarity is unavailable because no embeddings are present.
+              </p>
+              <div className="chart-data-scroll" role="region" aria-label="Pairwise citation evidence comparison" tabIndex={0}>
+                <table className="comparison-table">
+                  <caption>Pairwise citation relationships and source evidence</caption>
+                  <thead><tr><th scope="col">Selected pair</th><th scope="col">Observed direct citation</th><th scope="col">Shared references</th><th scope="col">Shared citing works in graph</th><th scope="col">Semantic similarity</th></tr></thead>
+                  <tbody>
+                    {comparison.pairs.map((pair) => {
+                      const first = workById.get(pair.firstWorkId);
+                      const second = workById.get(pair.secondWorkId);
+                      const direct = pair.directCitation === "both"
+                        ? "Both directions reported"
+                        : pair.directCitation === "first-cites-second"
+                          ? "First cites second"
+                          : pair.directCitation === "second-cites-first"
+                            ? "Second cites first"
+                            : "No direct edge reported between this pair";
+                      return (
+                        <tr key={`${pair.firstWorkId}:${pair.secondWorkId}`}>
+                          <th scope="row">{first?.title ?? pair.firstWorkId} ↔ {second?.title ?? pair.secondWorkId}</th>
+                          <td>{direct}</td>
+                          <td><details><summary>{pair.sharedReferenceIds.length} shared IDs</summary><ul>{pair.sharedReferenceIds.slice(0, 100).map((id) => <li key={id}>{workById.get(id)?.title ?? id}</li>)}</ul>{pair.sharedReferenceIds.length > 100 ? <p>Showing 100 of {pair.sharedReferenceIds.length} IDs.</p> : null}</details></td>
+                          <td><details><summary>{pair.sharedCiterWorks.length} loaded works</summary><ul>{pair.sharedCiterWorks.map((work) => <li key={work.id}><button type="button" onClick={() => onSelect(work.id)}>{work.title}</button></li>)}</ul></details></td>
+                          <td>Unavailable (no embeddings)</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="comparison-neighborhoods">
+                <h4>Loaded citation neighborhoods</h4>
+                <p>Incoming and outgoing edges are counted only when the other endpoint is present in the current graph scope.</p>
+                {comparison.neighborhoods.map((neighborhood) => {
+                  const work = workById.get(neighborhood.workId);
+                  return (
+                    <details key={neighborhood.workId}>
+                      <summary>{work?.title ?? neighborhood.workId}: {neighborhood.outgoingLoaded.length} outgoing, {neighborhood.incomingLoaded.length} incoming loaded edges</summary>
+                      <ul className="comparison-neighbor-list">
+                        {neighborhood.outgoingLoaded.map((item) => <li key={`out:${item.id}`}>References <button type="button" onClick={() => onSelect(item.id)}>{item.title}</button></li>)}
+                        {neighborhood.incomingLoaded.map((item) => <li key={`in:${item.id}`}>Cited by <button type="button" onClick={() => onSelect(item.id)}>{item.title}</button></li>)}
+                        <li>{neighborhood.referenceIdsOutsideLoadedGraph.length} reported reference IDs outside the loaded graph</li>
+                      </ul>
+                    </details>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {view === "timeline" ? (
+            <>
+              <p className="comparison-definition">Publication years are provider-supplied; lines are observed citation edges among selected works only.</p>
+              <Timeline works={selectedWorks} selectedId={selectedWorks.some((work) => work.id === selectedId) ? selectedId : selectedWorks[0].id} onSelect={onSelect} />
+            </>
+          ) : null}
+          {view === "graph" ? (
+            <>
+              <p className="comparison-definition">Solid citation arrows are observed references among these selected works. Metadata connectors are source-reported authors, topics, and venues.</p>
+              <EvidenceGraph works={selectedWorks} selectedId={selectedWorks.some((work) => work.id === selectedId) ? selectedId : selectedWorks[0].id} onSelect={onSelect} />
+            </>
+          ) : null}
+        </>
+      )}
+      {message ? <p className="comparison-message" role="status">{message}</p> : null}
+    </section>
+  );
+}
+
 export function ResearchCharts({
   works,
   selectedId,
   onSelect,
   renderNetwork,
   scopeLabel,
+  comparisonWorks,
+  comparisonGraphWorks,
+  comparisonIds,
+  onComparisonIdsChange,
+  query,
+  source,
+  retrievedAt,
+  datasetReleaseId,
+  filters,
 }: {
   works: ChartWork[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   renderNetwork: () => ReactNode;
   scopeLabel: string;
+  comparisonWorks: ComparisonWork[];
+  comparisonGraphWorks: ComparisonWork[];
+  comparisonIds: string[];
+  onComparisonIdsChange: (ids: string[]) => void;
+  query: string;
+  source: string;
+  retrievedAt: string | null;
+  datasetReleaseId: string | null;
+  filters: string;
 }) {
   const [mode, setMode] = useState<ChartMode>("network");
   const hasVenuePairs = useMemo(() => {
@@ -1834,6 +2135,22 @@ export function ResearchCharts({
             scopeLabel={scopeLabel}
           />
         ) : null}
+        {mode === "comparison" ? (
+          <PublicationComparisonView
+            comparisonWorks={comparisonWorks}
+            graphWorks={comparisonGraphWorks}
+            comparisonIds={comparisonIds}
+            onComparisonIdsChange={onComparisonIdsChange}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            query={query}
+            source={source}
+            retrievedAt={retrievedAt}
+            datasetReleaseId={datasetReleaseId}
+            scopeLabel={scopeLabel}
+            filters={filters}
+          />
+        ) : null}
         <WorkDataTable
           works={works}
           selectedId={selectedId}
@@ -1872,6 +2189,9 @@ export function ResearchCharts({
           : null}
         {mode === "communities"
           ? "Communities are deterministic weak components inferred from observed citation links. Topic and venue flows use source-provided classifications and are scoped to the current visible works and active release or live result set."
+          : null}
+        {mode === "comparison"
+          ? "Provider citation totals are external counts; observed edges and neighborhood comparisons are limited to explicit reference records and the stated graph scope. Semantic similarity is unavailable without stored embeddings."
           : null}
         {mode === "network"
           ? "Directed links come from OpenAlex reference records among loaded works."
