@@ -11,7 +11,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_CITATION_PATH_LIMITS,
   findShortestCitationPath,
@@ -26,6 +26,7 @@ import {
   derivePublicationComparison,
   type ComparisonWork,
 } from "./publication-comparison";
+import { deriveGraphAnalytics } from "./graph-analytics";
 
 export type ChartWork = {
   id: string;
@@ -51,6 +52,7 @@ export type ChartMode =
   | "relationships"
   | "paths"
   | "communities"
+  | "analytics"
   | "comparison";
 
 const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
@@ -64,6 +66,7 @@ const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "relationships", label: "Shared relationships", Icon: Waypoints },
   { id: "paths", label: "Citation paths", Icon: Route },
   { id: "communities", label: "Communities & flows", Icon: Users },
+  { id: "analytics", label: "Graph metrics", Icon: BarChart3 },
   { id: "comparison", label: "Compare works", Icon: GitBranch },
 ];
 
@@ -2022,6 +2025,96 @@ function PublicationComparisonView({
   );
 }
 
+function GraphAnalyticsView({
+  works,
+  datasetReleaseId,
+  scopeLabel,
+}: {
+  works: ChartWork[];
+  datasetReleaseId: string | null;
+  scopeLabel: string;
+}) {
+  const metrics = useMemo(
+    () => datasetReleaseId && works.length <= 250 ? deriveGraphAnalytics(works) : null,
+    [datasetReleaseId, works],
+  );
+  const [calculatedAt, setCalculatedAt] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCalculatedAt(new Date().toISOString()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!datasetReleaseId) {
+    return <ChartEmpty message="Graph metrics require an indexed dataset release. Search results without a release ID are not treated as indexed corpus metrics." />;
+  }
+  if (works.length > 250) {
+    return <ChartEmpty message={`This exact metrics view is bounded to 250 works; the current scope contains ${works.length}. Narrow the indexed graph before calculating.`} />;
+  }
+  if (!metrics) return <ChartEmpty message="No indexed graph data is available in this scope." />;
+  const percent = (value: number | null) => value === null ? "Unavailable" : `${(value * 100).toFixed(2)}%`;
+  const decimal = (value: number | null) => value === null ? "Unavailable" : value.toFixed(4);
+  return (
+    <section className="graph-analytics" aria-labelledby="graph-analytics-heading">
+      <header className="graph-analytics-header">
+        <div>
+          <h3 id="graph-analytics-heading">Indexed graph metrics</h3>
+          <p>Release {datasetReleaseId} · {scopeLabel} · Calculated {calculatedAt ? new Date(calculatedAt).toLocaleString() : "when this view opened"}</p>
+        </div>
+      </header>
+      <p className="graph-analytics-definition">
+        All measures use the directed citing work → cited work edges whose endpoints are in this loaded scope. A missing edge means unobserved in this release and scope. PageRank and betweenness use directed unweighted edges; communities use a deterministic greedy modularity partition of the undirected projection. The calculations are deterministic and use no random seed.
+      </p>
+      <div className="graph-analytics-cards">
+        <article><span>Works</span><strong>{metrics.nodeCount.toLocaleString()}</strong><small>Unique loaded works</small></article>
+        <article><span>Observed edges</span><strong>{metrics.edgeCount.toLocaleString()}</strong><small>Distinct in-scope references</small></article>
+        <article><span>Directed density</span><strong>{percent(metrics.density)}</strong><small>Edges ÷ n(n−1)</small></article>
+        <article><span>Weak components</span><strong>{metrics.weakComponentCount.toLocaleString()}</strong><small>Undirected connectivity</small></article>
+        <article><span>Mean citation age</span><strong>{metrics.meanCitationAge === null ? "Unavailable" : `${metrics.meanCitationAge.toFixed(1)} years`}</strong><small>Year known on {metrics.citationAgeCoverage} edges</small></article>
+        <article><span>Mean local clustering</span><strong>{decimal(metrics.clusteringMean)}</strong><small>Defined for {metrics.clusteringCoverage} works with at least two neighbors</small></article>
+        <article><span>Directed degree assortativity</span><strong>{decimal(metrics.degreeAssortativity)}</strong><small>Pearson correlation: citer out-degree vs cited in-degree</small></article>
+        <article><span>Chronology anomalies</span><strong>{metrics.chronologyAnomalies.toLocaleString()}</strong><small>Known-year edges where citing year precedes cited year</small></article>
+      </div>
+      <div className="graph-analytics-section">
+        <h4>Degree distribution</h4>
+        <p>Total degree is in-degree plus out-degree for distinct edges in this scope.</p>
+        <div className="chart-data-scroll" role="region" aria-label="In-scope degree distribution" tabIndex={0}>
+          <table className="comparison-table"><caption>Number of works at each total degree</caption><thead><tr><th scope="col">Total degree</th><th scope="col">Works</th></tr></thead>
+            <tbody>{metrics.degreeDistribution.map((entry) => <tr key={entry.degree}><th scope="row">{entry.degree}</th><td>{entry.nodes}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </div>
+      <div className="graph-analytics-section">
+        <h4>Component and community sizes</h4>
+        <p>Weak components use undirected connectivity; modularity communities are a separate deterministic partition.</p>
+        <div className="chart-data-scroll" role="region" aria-label="Component and community size distribution" tabIndex={0}>
+          <table className="comparison-table"><caption>Group sizes in the current indexed graph scope</caption><thead><tr><th scope="col">Partition</th><th scope="col">Group</th><th scope="col">Works</th></tr></thead><tbody>
+            {metrics.componentSizes.map((size, index) => <tr key={`component:${index}`}><th scope="row">Weak component</th><td>{index + 1}</td><td>{size}</td></tr>)}
+            {metrics.communitySizes.map((community) => <tr key={`community:${community.community}`}><th scope="row">Modularity community</th><td>{community.community}</td><td>{community.size}</td></tr>)}
+          </tbody></table>
+        </div>
+      </div>
+      <div className="graph-analytics-section">
+        <h4>Work-level centrality and communities</h4>
+        <p>PageRank uses damping 0.85 with a maximum of 100 iterations; betweenness is normalized directed Brandes centrality. Clustering uses neighbor pairs in the undirected projection. Citation age is citing publication year minus cited publication year; the median is {metrics.medianCitationAge === null ? "unavailable" : `${metrics.medianCitationAge.toFixed(1)} years`} across {metrics.citationAgeCoverage} edges with both years.</p>
+        <div className="chart-data-scroll" role="region" aria-label="Work-level graph analytics" tabIndex={0}>
+          <table className="comparison-table"><caption>Works sorted by directed PageRank</caption><thead><tr><th scope="col">Publication</th><th scope="col">In-degree</th><th scope="col">Out-degree</th><th scope="col">PageRank</th><th scope="col">Betweenness</th><th scope="col">Clustering</th><th scope="col">Community</th></tr></thead>
+            <tbody>{metrics.nodes.map((node) => <tr key={node.id}><th scope="row">{node.title || node.id}</th><td>{node.inDegree}</td><td>{node.outDegree}</td><td>{node.pageRank.toFixed(6)}</td><td>{node.betweenness.toFixed(6)}</td><td>{decimal(node.clustering)}</td><td>{node.community}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </div>
+      <div className="graph-analytics-section">
+        <h4>Cross-community citation edges</h4>
+        <p>Communities are merged by positive modularity gain on the undirected projection. Counts below retain the original citation direction.</p>
+        {metrics.crossCommunityEdges.length ? (
+          <div className="chart-data-scroll" role="region" aria-label="Cross-community citation edges" tabIndex={0}>
+            <table className="comparison-table"><caption>Directed edges between modularity communities</caption><thead><tr><th scope="col">Citing community</th><th scope="col">Cited community</th><th scope="col">Observed edges</th></tr></thead><tbody>{metrics.crossCommunityEdges.map((edge) => <tr key={`${edge.fromCommunity}:${edge.toCommunity}`}><th scope="row">{edge.fromCommunity}</th><td>{edge.toCommunity}</td><td>{edge.edgeCount}</td></tr>)}</tbody></table>
+          </div>
+        ) : <ChartEmpty message="No in-scope citation edges cross the computed community partition." />}
+      </div>
+      <p className="graph-analytics-limitation">This release has no temporal edge history or documented citation-burst baseline. Temporal change and burst scores are therefore unavailable. Community labels and all metrics apply to this loaded scope only.</p>
+    </section>
+  );
+}
+
 export function ResearchCharts({
   works,
   selectedId,
@@ -2134,6 +2227,9 @@ export function ResearchCharts({
             onSelect={onSelect}
             scopeLabel={scopeLabel}
           />
+        ) : null}
+        {mode === "analytics" ? (
+          <GraphAnalyticsView works={works} datasetReleaseId={datasetReleaseId} scopeLabel={scopeLabel} />
         ) : null}
         {mode === "comparison" ? (
           <PublicationComparisonView
