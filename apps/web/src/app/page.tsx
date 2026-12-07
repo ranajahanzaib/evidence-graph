@@ -73,8 +73,42 @@ const suggestions = [
   "CRISPR gene editing",
 ];
 const shortId = (id: string) => id.split("/").at(-1) ?? id;
-const doiUrl = (doi: string | null) =>
-  doi ? (doi.startsWith("http") ? doi : `https://doi.org/${doi}`) : null;
+const doiUrl = (doi: string | null) => {
+  if (!doi) return null;
+  if (/^https?:\/\//i.test(doi)) {
+    try {
+      const url = new URL(doi);
+      return url.protocol === "https:" &&
+        ["doi.org", "dx.doi.org"].includes(url.hostname) &&
+        !url.username &&
+        !url.password
+        ? url.toString()
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (!/^10\.\d{4,9}\/.+$/i.test(doi)) return null;
+  const encodedDoi = doi.split("/").map(encodeURIComponent).join("/");
+  return `https://doi.org/${encodedDoi}`;
+};
+const openAlexSourceUrl = (sourceId: string | undefined) => {
+  if (!sourceId) return null;
+  try {
+    const url = new URL(sourceId);
+    return url.protocol === "https:" &&
+      url.hostname === "openalex.org" &&
+      !url.username &&
+      !url.password &&
+      /^\/[A-Z]\d+$/i.test(url.pathname) &&
+      !url.search &&
+      !url.hash
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+};
 
 async function fetchPublications(searchTerm: string): Promise<SearchResponse> {
   const result = await fetch(
@@ -1040,9 +1074,9 @@ export default function Home() {
                     )}
                   </div>
                   <div className="inspector-footer">
-                    {doiUrl(selected.doi) || selected.sourceId ? (
+                    {doiUrl(selected.doi) || openAlexSourceUrl(selected.sourceId) ? (
                       <a
-                        href={doiUrl(selected.doi) ?? selected.sourceId!}
+                        href={doiUrl(selected.doi) ?? openAlexSourceUrl(selected.sourceId)!}
                         target="_blank"
                         rel="noreferrer"
                       >

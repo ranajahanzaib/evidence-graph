@@ -11,11 +11,13 @@
 
 - `q` is required and must contain 2–240 characters after trimming.
 - `limit` defaults to 24 and is bounded to 1–50.
+- Request URIs are limited to 2048 bytes, request bodies to 1 KiB, and each client IP is limited to 120 requests per 60-second window. Requests over the limit receive `429` and `Retry-After`; the bounded limiter returns `503` rather than growing without limit when its client table is full.
+- Relationship identifiers are limited to 256 bytes and reject control characters.
 - Search uses a parameterized PostgreSQL full-text query over title and abstract.
 - A successful response includes retrieval time, active published release ID when available, total matching indexed works, and returned works.
 - Each work reports its internal ID, OpenAlex source ID when present, DOI, metadata, provider citation count, resolved reference targets, and abstract.
 
-The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The full OpenAPI specification, broader REST family, authentication, and public rate controls are not implemented.
+The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The full OpenAPI specification, broader REST family, and authentication are not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
 
 ## One-hop relationship expansion
 

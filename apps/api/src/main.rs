@@ -1,22 +1,121 @@
-use std::{env, net::SocketAddr, time::Duration};
+use std::{
+    collections::HashMap,
+    env,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, postgres::PgPoolOptions, types::Json as SqlJson};
 use tower_http::{
-    compression::CompressionLayer, cors::CorsLayer, timeout::TimeoutLayer, trace::TraceLayer,
+    compression::CompressionLayer, cors::CorsLayer, limit::RequestBodyLimitLayer,
+    timeout::TimeoutLayer, trace::TraceLayer,
 };
 use tracing::{error, info, warn};
 
 #[derive(Clone)]
 struct AppState {
     pool: Option<PgPool>,
+    rate_limits: Arc<Mutex<HashMap<IpAddr, RateBucket>>>,
+}
+
+const RATE_LIMIT_REQUESTS: u32 = 120;
+const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const RATE_LIMIT_MAX_CLIENTS: usize = 10_000;
+const MAX_WORK_ID_BYTES: usize = 256;
+
+#[derive(Clone, Copy)]
+struct RateBucket {
+    started: Instant,
+    requests: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RateDecision {
+    Allowed,
+    Limited,
+    AtCapacity,
+}
+
+fn consume_rate_limit(
+    buckets: &mut HashMap<IpAddr, RateBucket>,
+    client_ip: IpAddr,
+    now: Instant,
+) -> RateDecision {
+    buckets.retain(|_, bucket| now.duration_since(bucket.started) < RATE_LIMIT_WINDOW);
+    if !buckets.contains_key(&client_ip) && buckets.len() >= RATE_LIMIT_MAX_CLIENTS {
+        return RateDecision::AtCapacity;
+    }
+    let bucket = buckets.entry(client_ip).or_insert(RateBucket {
+        started: now,
+        requests: 0,
+    });
+    if bucket.requests >= RATE_LIMIT_REQUESTS {
+        RateDecision::Limited
+    } else {
+        bucket.requests += 1;
+        RateDecision::Allowed
+    }
+}
+
+async fn rate_limit(request: Request, next: Next) -> Response {
+    if request.uri().to_string().len() > 2_048 {
+        return (
+            StatusCode::URI_TOO_LONG,
+            Json(ApiError {
+                error: "Request URI exceeds the 2048-byte limit.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    let state = request
+        .extensions()
+        .get::<AppState>()
+        .expect("rate limit state middleware is installed")
+        .clone();
+    let client_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip())
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let now = Instant::now();
+    let decision = {
+        let mut buckets = state
+            .rate_limits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        consume_rate_limit(&mut buckets, client_ip, now)
+    };
+    if decision == RateDecision::AtCapacity {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "60")],
+            Json(ApiError {
+                error: "The API is temporarily at capacity. Try again shortly.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    if decision == RateDecision::Limited {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(axum::http::header::RETRY_AFTER, "60")],
+            Json(ApiError {
+                error: "Request limit exceeded. Try again in 60 seconds.".to_owned(),
+            }),
+        )
+            .into_response();
+    }
+    next.run(request).await
 }
 
 #[derive(Serialize)]
@@ -68,6 +167,35 @@ fn validate_relationship_params(
         return Err("Offset must be between 0 and 10000.");
     }
     Ok((direction, limit, offset))
+}
+
+fn validate_work_id(work_id: String) -> Result<String, &'static str> {
+    let normalized = work_id.trim();
+    if normalized.is_empty() || normalized.len() > MAX_WORK_ID_BYTES {
+        return Err("Work identifier must contain 1–256 bytes.");
+    }
+    if normalized.chars().any(char::is_control) {
+        return Err("Work identifier contains unsupported characters.");
+    }
+    Ok(normalized.to_owned())
+}
+
+fn parse_allowed_origin(value: &str) -> Result<HeaderValue, Box<dyn std::error::Error>> {
+    let parsed = url::Url::parse(value)?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || parsed.username() != ""
+        || parsed.password().is_some()
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || value == "*"
+    {
+        return Err("WEB_ORIGIN must be one exact HTTP(S) origin without a path, query, credentials, or wildcard".into());
+    }
+    Ok(HeaderValue::from_str(
+        parsed.origin().ascii_serialization().as_str(),
+    )?)
 }
 
 fn validate_search(params: SearchParams) -> Result<(String, i64), &'static str> {
@@ -190,8 +318,8 @@ async fn ready(State(state): State<AppState>) -> Response {
             }),
         )
             .into_response(),
-        Err(error) => {
-            warn!(%error, "database readiness check failed");
+        Err(_) => {
+            warn!("database readiness check failed");
             (
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(ReadyResponse {
@@ -235,8 +363,8 @@ async fn search(State(state): State<AppState>, Query(params): Query<SearchParams
     .await;
     let total = match total {
         Ok(total) => Some(total),
-        Err(error) => {
-            error!(%error, "work search count failed");
+        Err(_) => {
+            error!("work search count failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -254,8 +382,8 @@ async fn search(State(state): State<AppState>, Query(params): Query<SearchParams
     .await;
     let dataset_release_id = match dataset_release_id {
         Ok(release_id) => release_id,
-        Err(error) => {
-            error!(%error, "dataset release lookup failed");
+        Err(_) => {
+            error!("dataset release lookup failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -332,8 +460,8 @@ async fn search(State(state): State<AppState>, Query(params): Query<SearchParams
             })
             .into_response()
         }
-        Err(error) => {
-            error!(%error, "work search failed");
+        Err(_) => {
+            error!("work search failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -350,6 +478,18 @@ async fn relationships(
     Path(work_id): Path<String>,
     Query(params): Query<RelationshipParams>,
 ) -> Response {
+    let work_id = match validate_work_id(work_id) {
+        Ok(id) => id,
+        Err(message) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ApiError {
+                    error: message.to_owned(),
+                }),
+            )
+                .into_response();
+        }
+    };
     let (direction, limit, offset) = match validate_relationship_params(params) {
         Ok(values) => values,
         Err(message) => {
@@ -389,8 +529,8 @@ async fn relationships(
             )
                 .into_response();
         }
-        Err(error) => {
-            error!(%error, "work identifier resolution failed");
+        Err(_) => {
+            error!("work identifier resolution failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -419,8 +559,8 @@ async fn relationships(
         .await
     {
         Ok(total) => total,
-        Err(error) => {
-            error!(%error, "relationship count failed");
+        Err(_) => {
+            error!("relationship count failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -438,8 +578,8 @@ async fn relationships(
         .await
     {
         Ok(ids) => ids,
-        Err(error) => {
-            error!(%error, "relationship lookup failed");
+        Err(_) => {
+            error!("relationship lookup failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -456,8 +596,8 @@ async fn relationships(
     .await
     {
         Ok(id) => id,
-        Err(error) => {
-            error!(%error, "dataset release lookup failed");
+        Err(_) => {
+            error!("dataset release lookup failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(ApiError {
@@ -494,8 +634,8 @@ async fn relationships(
         .await
         {
             Ok(rows) => rows,
-            Err(error) => {
-                error!(%error, "related work lookup failed");
+            Err(_) => {
+                error!("related work lookup failed");
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(ApiError {
@@ -571,8 +711,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     info!("database migrations applied");
                     Some(pool)
                 }
-                Err(error) => {
-                    warn!(%error, "database unavailable; API will start in degraded mode");
+                Err(_) => {
+                    warn!("database unavailable; API will start in degraded mode");
                     None
                 }
             }
@@ -592,17 +732,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let allowed_origin =
         env::var("WEB_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_owned());
-    let allowed_origin = HeaderValue::from_str(&allowed_origin)?;
+    let allowed_origin = parse_allowed_origin(&allowed_origin)?;
     let cors = CorsLayer::new()
         .allow_origin(allowed_origin)
         .allow_methods([Method::GET])
         .allow_headers([axum::http::header::ACCEPT, axum::http::header::CONTENT_TYPE]);
+    let app_state = AppState {
+        pool,
+        rate_limits: Arc::new(Mutex::new(HashMap::new())),
+    };
     let app = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/api/v1/search", get(search))
         .route("/api/v1/works/{work_id}/relationships", get(relationships))
-        .with_state(AppState { pool })
+        .layer(middleware::from_fn(rate_limit))
+        .layer(RequestBodyLimitLayer::new(1024))
+        .layer(axum::Extension(app_state.clone()))
+        .with_state(app_state.clone())
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(12),
@@ -618,21 +765,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     info!(%address, "EvidenceGraph API listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-            info!("shutdown signal received");
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+        info!("shutdown signal received");
+    })
+    .await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        RelationshipDirection, RelationshipParams, SearchParams, validate_relationship_params,
-        validate_search,
+        RATE_LIMIT_REQUESTS, RateBucket, RateDecision, RelationshipDirection, RelationshipParams,
+        SearchParams, consume_rate_limit, parse_allowed_origin, validate_relationship_params,
+        validate_search, validate_work_id,
     };
+    use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Instant};
 
     #[test]
     fn search_defaults_to_a_bounded_page() {
@@ -720,6 +872,42 @@ mod tests {
                 offset: Some(10_001),
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn work_identifier_has_a_strict_size_and_control_character_bound() {
+        assert_eq!(validate_work_id("  W123  ".into()), Ok("W123".into()));
+        assert!(validate_work_id("x".repeat(257)).is_err());
+        assert!(validate_work_id("bad\nid".into()).is_err());
+    }
+
+    #[test]
+    fn cors_origin_requires_one_exact_http_origin() {
+        assert!(parse_allowed_origin("https://research.example").is_ok());
+        assert!(parse_allowed_origin("*").is_err());
+        assert!(parse_allowed_origin("https://research.example/path").is_err());
+        assert!(parse_allowed_origin("file:///tmp").is_err());
+    }
+
+    #[test]
+    fn per_ip_rate_limit_stops_at_configured_window_budget() {
+        let now = Instant::now();
+        let ip = IpAddr::from_str("192.0.2.10").unwrap();
+        let mut buckets = HashMap::<IpAddr, RateBucket>::new();
+        for _ in 0..RATE_LIMIT_REQUESTS {
+            assert_eq!(
+                consume_rate_limit(&mut buckets, ip, now),
+                RateDecision::Allowed
+            );
+        }
+        assert_eq!(
+            consume_rate_limit(&mut buckets, ip, now),
+            RateDecision::Limited
+        );
+        assert_eq!(
+            consume_rate_limit(&mut buckets, ip, now + std::time::Duration::from_secs(60)),
+            RateDecision::Allowed,
         );
     }
 }
