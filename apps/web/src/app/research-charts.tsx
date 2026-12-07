@@ -48,6 +48,122 @@ const shortTitle = (title: string) =>
 const shortNodeLabel = (label: string) =>
   label.length > 27 ? `${label.slice(0, 24)}…` : label;
 
+function ChartDataTable({
+  label,
+  headers,
+  rows,
+}: {
+  label: string;
+  headers: string[];
+  rows: Array<Array<string | number>>;
+}) {
+  return (
+    <details className="chart-data-alternative">
+      <summary>{label}</summary>
+      <div className="chart-data-scroll">
+        <table>
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              {headers.map((header) => (
+                <th scope="col" key={header}>
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index}>
+                {row.map((value, cellIndex) =>
+                  cellIndex === 0 ? (
+                    <th scope="row" key={cellIndex}>
+                      {value}
+                    </th>
+                  ) : (
+                    <td key={cellIndex}>{value}</td>
+                  ),
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+export function WorkDataTable({
+  works,
+  selectedId,
+  onSelect,
+  label = "View publications and observed links as a table",
+}: {
+  works: ChartWork[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  label?: string;
+}) {
+  const ids = new Set(works.map((work) => work.id));
+  return (
+    <details className="chart-data-alternative">
+      <summary>{label}</summary>
+      <div className="chart-data-scroll">
+        <table>
+          <caption>
+            Publications and observed citation links among {works.length}{" "}
+            returned works
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Publication</th>
+              <th scope="col">Year</th>
+              <th scope="col">Provider-reported citations</th>
+              <th scope="col">Authors</th>
+              <th scope="col">Assigned topics</th>
+              <th scope="col">Venue metadata</th>
+              <th scope="col">Observed outgoing links in this view</th>
+              <th scope="col">Observed incoming links in this view</th>
+            </tr>
+          </thead>
+          <tbody>
+            {works.map((work) => (
+              <tr key={work.id}>
+                <th scope="row">
+                  <button
+                    type="button"
+                    aria-pressed={work.id === selectedId}
+                    onClick={() => onSelect(work.id)}
+                  >
+                    {work.title}
+                  </button>
+                </th>
+                <td>{work.year ?? "Unavailable"}</td>
+                <td>
+                  {work.providerCitedByCount?.toLocaleString() ?? "Unavailable"}
+                </td>
+                <td>{work.authors.join(", ") || "Unavailable"}</td>
+                <td>{work.topics?.join(", ") || "Unavailable"}</td>
+                <td>{work.venue ?? "Unavailable"}</td>
+                <td>
+                  {work.referencedWorks.filter((id) => ids.has(id)).length}
+                </td>
+                <td>
+                  {
+                    works.filter((candidate) =>
+                      candidate.referencedWorks.includes(work.id),
+                    ).length
+                  }
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 function Timeline({
   works,
   selectedId,
@@ -91,91 +207,99 @@ function Timeline({
     ...new Set([minYear, Math.round((minYear + maxYear) / 2), maxYear]),
   ];
   return (
-    <div className="chart-canvas">
-      <svg
-        viewBox="0 0 880 300"
-        role="group"
-        aria-labelledby="timeline-title"
-        aria-describedby="timeline-desc"
-      >
-        <title id="timeline-title">
-          Publication timeline with observed citation links
-        </title>
-        <desc id="timeline-desc">
-          Returned papers are positioned by publication year. Lines show
-          citation links only when both works are loaded.
-        </desc>
-        {ticks.map((year) => {
-          const x = 55 + ((year - minYear) / span) * 770;
-          return (
-            <g key={year}>
-              <line x1={x} y1="25" x2={x} y2="270" className="chart-gridline" />
-              <text
-                x={x}
-                y="290"
-                textAnchor="middle"
-                className="chart-axis-label"
+    <>
+      <div className="chart-canvas">
+        <svg
+          viewBox="0 0 880 300"
+          role="group"
+          aria-labelledby="timeline-title"
+          aria-describedby="timeline-desc"
+        >
+          <title id="timeline-title">
+            Publication timeline with observed citation links
+          </title>
+          <desc id="timeline-desc">
+            Returned papers are positioned by publication year. Lines show
+            citation links only when both works are loaded.
+          </desc>
+          {ticks.map((year) => {
+            const x = 55 + ((year - minYear) / span) * 770;
+            return (
+              <g key={year}>
+                <line
+                  x1={x}
+                  y1="25"
+                  x2={x}
+                  y2="270"
+                  className="chart-gridline"
+                />
+                <text
+                  x={x}
+                  y="290"
+                  textAnchor="middle"
+                  className="chart-axis-label"
+                >
+                  {year}
+                </text>
+              </g>
+            );
+          })}
+          {edges.map(({ source, target }, index) => (
+            <line
+              key={index}
+              x1={source.x}
+              y1={source.y}
+              x2={target.x}
+              y2={target.y}
+              className="chart-edge"
+            />
+          ))}
+          {dated.map((work) => {
+            const point = positions.get(work.id)!;
+            const active = work.id === selectedId;
+            return (
+              <g
+                key={work.id}
+                className="chart-mark"
+                role="button"
+                tabIndex={0}
+                aria-label={`${work.title}, ${work.year}`}
+                onClick={() => onSelect(work.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    if (event.key === " ") event.preventDefault();
+                    onSelect(work.id);
+                  }
+                }}
               >
-                {year}
+                <title>{`${work.title} · ${work.year} · ${work.referencedWorks.filter((id) => byId.has(id)).length} observed links in this view`}</title>
+                <circle
+                  cx={point.x}
+                  cy={point.y}
+                  r={active ? 7 : 5}
+                  className={active ? "chart-point selected" : "chart-point"}
+                />
+              </g>
+            );
+          })}
+          {(() => {
+            const activeWork = dated.find((w) => w.id === selectedId);
+            if (!activeWork) return null;
+            const point = positions.get(activeWork.id)!;
+            return (
+              <text
+                x={point.x + 10}
+                y={point.y - 9}
+                className="chart-point-label"
+                pointerEvents="none"
+              >
+                {shortTitle(activeWork.title)}
               </text>
-            </g>
-          );
-        })}
-        {edges.map(({ source, target }, index) => (
-          <line
-            key={index}
-            x1={source.x}
-            y1={source.y}
-            x2={target.x}
-            y2={target.y}
-            className="chart-edge"
-          />
-        ))}
-        {dated.map((work) => {
-          const point = positions.get(work.id)!;
-          const active = work.id === selectedId;
-          return (
-            <g
-              key={work.id}
-              className="chart-mark"
-              role="button"
-              tabIndex={0}
-              aria-label={`${work.title}, ${work.year}`}
-              onClick={() => onSelect(work.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  if (event.key === " ") event.preventDefault();
-                  onSelect(work.id);
-                }
-              }}
-            >
-              <title>{`${work.title} · ${work.year} · ${work.referencedWorks.filter((id) => byId.has(id)).length} observed links in this view`}</title>
-              <circle
-                cx={point.x}
-                cy={point.y}
-                r={active ? 7 : 5}
-                className={active ? "chart-point selected" : "chart-point"}
-              />
-            </g>
-          );
-        })}
-        {(() => {
-          const activeWork = dated.find((w) => w.id === selectedId);
-          if (!activeWork) return null;
-          const point = positions.get(activeWork.id)!;
-          return (
-            <text
-              x={point.x + 10}
-              y={point.y - 9}
-              className="chart-point-label"
-              pointerEvents="none"
-            >
-              {shortTitle(activeWork.title)}
-            </text>
-          );
-        })()}
-      </svg>
-    </div>
+            );
+          })()}
+        </svg>
+      </div>
+    </>
   );
 }
 
@@ -210,78 +334,85 @@ function VenueFlows({ works }: { works: ChartWork[] }) {
     35 + names.indexOf(name) * (230 / Math.max(names.length - 1, 1));
   const max = Math.max(...flows.map((flow) => flow.count));
   return (
-    <div className="chart-canvas">
-      <svg
-        viewBox="0 0 880 300"
-        role="img"
-        aria-labelledby="flow-title flow-desc"
-      >
-        <title id="flow-title">
-          Observed citation flows between publication venues
-        </title>
-        <desc id="flow-desc">
-          Each ribbon groups citations from a returned source work venue to a
-          cited work venue. Ribbon width is proportional to observed citation
-          count.
-        </desc>
-        <text x="25" y="18" className="chart-axis-label">
-          Citing venue
-        </text>
-        <text x="855" y="18" textAnchor="end" className="chart-axis-label">
-          Cited venue
-        </text>
-        {flows.map((flow, index) => {
-          const y1 = yFor(flow.from, leftNames);
-          const y2 = yFor(flow.to, rightNames);
-          const width = 1.5 + (flow.count / max) * 6;
-          return (
-            <path
-              key={`${flow.from}-${flow.to}-${index}`}
-              d={`M 240 ${y1} C 390 ${y1}, 490 ${y2}, 640 ${y2}`}
-              className="chart-flow"
-              style={{ strokeWidth: width }}
-            >
-              <title>{`${flow.from} → ${flow.to}: ${flow.count} observed citation${flow.count === 1 ? "" : "s"}`}</title>
-            </path>
-          );
-        })}
-        {leftNames.map((name) => (
-          <g key={`l-${name}`}>
-            <circle
-              cx="240"
-              cy={yFor(name, leftNames)}
-              r="4"
-              className="chart-point"
-            />
-            <text
-              x="228"
-              y={yFor(name, leftNames) + 4}
-              textAnchor="end"
-              className="chart-node-label"
-            >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-        {rightNames.map((name) => (
-          <g key={`r-${name}`}>
-            <circle
-              cx="640"
-              cy={yFor(name, rightNames)}
-              r="4"
-              className="chart-point"
-            />
-            <text
-              x="652"
-              y={yFor(name, rightNames) + 4}
-              className="chart-node-label"
-            >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
+    <>
+      <div className="chart-canvas">
+        <svg
+          viewBox="0 0 880 300"
+          role="img"
+          aria-labelledby="flow-title flow-desc"
+        >
+          <title id="flow-title">
+            Observed citation flows between publication venues
+          </title>
+          <desc id="flow-desc">
+            Each ribbon groups citations from a returned source work venue to a
+            cited work venue. Ribbon width is proportional to observed citation
+            count.
+          </desc>
+          <text x="25" y="18" className="chart-axis-label">
+            Citing venue
+          </text>
+          <text x="855" y="18" textAnchor="end" className="chart-axis-label">
+            Cited venue
+          </text>
+          {flows.map((flow, index) => {
+            const y1 = yFor(flow.from, leftNames);
+            const y2 = yFor(flow.to, rightNames);
+            const width = 1.5 + (flow.count / max) * 6;
+            return (
+              <path
+                key={`${flow.from}-${flow.to}-${index}`}
+                d={`M 240 ${y1} C 390 ${y1}, 490 ${y2}, 640 ${y2}`}
+                className="chart-flow"
+                style={{ strokeWidth: width }}
+              >
+                <title>{`${flow.from} → ${flow.to}: ${flow.count} observed citation${flow.count === 1 ? "" : "s"}`}</title>
+              </path>
+            );
+          })}
+          {leftNames.map((name) => (
+            <g key={`l-${name}`}>
+              <circle
+                cx="240"
+                cy={yFor(name, leftNames)}
+                r="4"
+                className="chart-point"
+              />
+              <text
+                x="228"
+                y={yFor(name, leftNames) + 4}
+                textAnchor="end"
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+          {rightNames.map((name) => (
+            <g key={`r-${name}`}>
+              <circle
+                cx="640"
+                cy={yFor(name, rightNames)}
+                r="4"
+                className="chart-point"
+              />
+              <text
+                x="652"
+                y={yFor(name, rightNames) + 4}
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+      <ChartDataTable
+        label="View venue citation flows as a table"
+        headers={["Citing venue", "Cited venue", "Observed citations"]}
+        rows={flows.map((flow) => [flow.from, flow.to, flow.count])}
+      />
+    </>
   );
 }
 
@@ -338,167 +469,171 @@ function EvidenceGraph({
       .map((targetId) => ({ from: work.id, to: targetId })),
   );
   return (
-    <div className="chart-canvas">
-      <svg
-        viewBox="0 0 1000 310"
-        role="group"
-        aria-labelledby="evidence-map-title"
-        aria-describedby="evidence-map-desc"
-      >
-        <title id="evidence-map-title">
-          Publication, topic, venue, and citation relationships
-        </title>
-        <desc id="evidence-map-desc">
-          Solid arrows show observed citations. Separate dotted lines connect
-          publications to their OpenAlex topics and venue metadata.
-        </desc>
-        <defs>
-          <marker
-            id="citation-arrow"
-            markerWidth="7"
-            markerHeight="7"
-            refX="6"
-            refY="3.5"
-            orient="auto"
-          >
-            <path d="M0,0 L7,3.5 L0,7 Z" className="chart-arrowhead" />
-          </marker>
-        </defs>
-        <text x="20" y="18" className="chart-axis-label">
-          OpenAlex topics
-        </text>
-        <text x="500" y="18" textAnchor="middle" className="chart-axis-label">
-          Publications
-        </text>
-        <text x="980" y="18" textAnchor="end" className="chart-axis-label">
-          Venue labels
-        </text>
-        {ordered.flatMap((work) =>
-          (work.topics ?? [])
-            .filter((topic) => topicNames.includes(topic))
-            .map((topic) => (
-              <line
-                key={`${work.id}-topic-${topic}`}
-                x1="180"
-                y1={topicY(topic)}
-                x2="425"
-                y2={paperY(work.id)}
-                className="chart-topic-edge"
-              />
-            )),
-        )}
-        {ordered.flatMap((work) =>
-          work.venue && venueNames.includes(work.venue)
-            ? [
+    <>
+      <div className="chart-canvas">
+        <svg
+          viewBox="0 0 1000 310"
+          role="group"
+          aria-labelledby="evidence-map-title"
+          aria-describedby="evidence-map-desc"
+        >
+          <title id="evidence-map-title">
+            Publication, topic, venue, and citation relationships
+          </title>
+          <desc id="evidence-map-desc">
+            Solid arrows show observed citations. Separate dotted lines connect
+            publications to their OpenAlex topics and venue metadata.
+          </desc>
+          <defs>
+            <marker
+              id="citation-arrow"
+              markerWidth="7"
+              markerHeight="7"
+              refX="6"
+              refY="3.5"
+              orient="auto"
+            >
+              <path d="M0,0 L7,3.5 L0,7 Z" className="chart-arrowhead" />
+            </marker>
+          </defs>
+          <text x="20" y="18" className="chart-axis-label">
+            OpenAlex topics
+          </text>
+          <text x="500" y="18" textAnchor="middle" className="chart-axis-label">
+            Publications
+          </text>
+          <text x="980" y="18" textAnchor="end" className="chart-axis-label">
+            Venue labels
+          </text>
+          {ordered.flatMap((work) =>
+            (work.topics ?? [])
+              .filter((topic) => topicNames.includes(topic))
+              .map((topic) => (
                 <line
-                  key={`${work.id}-venue`}
-                  x1="575"
-                  y1={paperY(work.id)}
-                  x2="820"
-                  y2={venueY(work.venue)}
-                  className="chart-venue-edge"
-                />,
-              ]
-            : [],
-        )}
-        {citations.map((edge, index) => (
-          <line
-            key={`${edge.from}-${edge.to}-${index}`}
-            x1="500"
-            y1={paperY(edge.from)}
-            x2="500"
-            y2={paperY(edge.to)}
-            className="chart-citation-edge"
-            markerEnd="url(#citation-arrow)"
-          />
-        ))}
-        {topicNames.map((name) => (
-          <g key={`topic-${name}`}>
-            <circle
-              cx="180"
-              cy={topicY(name)}
-              r="5"
-              className="chart-topic-node"
+                  key={`${work.id}-topic-${topic}`}
+                  x1="180"
+                  y1={topicY(topic)}
+                  x2="425"
+                  y2={paperY(work.id)}
+                  className="chart-topic-edge"
+                />
+              )),
+          )}
+          {ordered.flatMap((work) =>
+            work.venue && venueNames.includes(work.venue)
+              ? [
+                  <line
+                    key={`${work.id}-venue`}
+                    x1="575"
+                    y1={paperY(work.id)}
+                    x2="820"
+                    y2={venueY(work.venue)}
+                    className="chart-venue-edge"
+                  />,
+                ]
+              : [],
+          )}
+          {citations.map((edge, index) => (
+            <line
+              key={`${edge.from}-${edge.to}-${index}`}
+              x1="500"
+              y1={paperY(edge.from)}
+              x2="500"
+              y2={paperY(edge.to)}
+              className="chart-citation-edge"
+              markerEnd="url(#citation-arrow)"
             />
-            <text
-              x="166"
-              y={topicY(name) + 4}
-              textAnchor="end"
-              className="chart-node-label"
+          ))}
+          {topicNames.map((name) => (
+            <g key={`topic-${name}`}>
+              <circle
+                cx="180"
+                cy={topicY(name)}
+                r="5"
+                className="chart-topic-node"
+              />
+              <text
+                x="166"
+                y={topicY(name) + 4}
+                textAnchor="end"
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+          {ordered.map((work) => (
+            <g
+              key={work.id}
+              className="chart-mark"
+              role="button"
+              tabIndex={0}
+              aria-label={`Select ${work.title}`}
+              onClick={() => onSelect(work.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  if (event.key === " ") event.preventDefault();
+                  onSelect(work.id);
+                }
+              }}
             >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-        {ordered.map((work) => (
-          <g
-            key={work.id}
-            className="chart-mark"
-            role="button"
-            tabIndex={0}
-            aria-label={`Select ${work.title}`}
-            onClick={() => onSelect(work.id)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                if (event.key === " ") event.preventDefault();
-                onSelect(work.id);
-              }
-            }}
-          >
-            <title>{`${work.title} · ${work.year ?? "year unavailable"} · ${work.topics?.length ?? 0} assigned topics · ${work.venue ?? "venue unavailable"}`}</title>
-            <circle
-              cx="500"
-              cy={paperY(work.id)}
-              r={work.id === selectedId ? 7 : 4.5}
-              className={
-                work.id === selectedId ? "chart-point selected" : "chart-point"
-              }
-            />
-          </g>
-        ))}
-        {(() => {
-          const activeWork = ordered.find((w) => w.id === selectedId);
-          if (!activeWork) return null;
-          return (
-            <text
-              x="512"
-              y={paperY(activeWork.id) + 4}
-              className="chart-point-label"
-              pointerEvents="none"
-            >
-              {shortTitle(activeWork.title)}
-            </text>
-          );
-        })()}
-        {venueNames.map((name) => (
-          <g key={`venue-${name}`}>
-            <circle
-              cx="820"
-              cy={venueY(name)}
-              r="5"
-              className="chart-venue-node"
-            />
-            <text x="834" y={venueY(name) + 4} className="chart-node-label">
-              {name.length > 28 ? `${name.slice(0, 25)}…` : name}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <div className="typed-legend">
-        <span>
-          <i className="citation-key" />
-          Observed citation
-        </span>
-        <span>
-          <i className="topic-key" />
-          Assigned topic
-        </span>
-        <span>
-          <i className="venue-key" />
-          Venue metadata
-        </span>
+              <title>{`${work.title} · ${work.year ?? "year unavailable"} · ${work.topics?.length ?? 0} assigned topics · ${work.venue ?? "venue unavailable"}`}</title>
+              <circle
+                cx="500"
+                cy={paperY(work.id)}
+                r={work.id === selectedId ? 7 : 4.5}
+                className={
+                  work.id === selectedId
+                    ? "chart-point selected"
+                    : "chart-point"
+                }
+              />
+            </g>
+          ))}
+          {(() => {
+            const activeWork = ordered.find((w) => w.id === selectedId);
+            if (!activeWork) return null;
+            return (
+              <text
+                x="512"
+                y={paperY(activeWork.id) + 4}
+                className="chart-point-label"
+                pointerEvents="none"
+              >
+                {shortTitle(activeWork.title)}
+              </text>
+            );
+          })()}
+          {venueNames.map((name) => (
+            <g key={`venue-${name}`}>
+              <circle
+                cx="820"
+                cy={venueY(name)}
+                r="5"
+                className="chart-venue-node"
+              />
+              <text x="834" y={venueY(name) + 4} className="chart-node-label">
+                {name.length > 28 ? `${name.slice(0, 25)}…` : name}
+              </text>
+            </g>
+          ))}
+        </svg>
+        <div className="typed-legend">
+          <span>
+            <i className="citation-key" />
+            Observed citation
+          </span>
+          <span>
+            <i className="topic-key" />
+            Assigned topic
+          </span>
+          <span>
+            <i className="venue-key" />
+            Venue metadata
+          </span>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -586,106 +721,118 @@ function AuthorTopicVenueFlow({ works }: { works: ChartWork[] }) {
     ...[...linkCounts.values()].map((link) => link.count),
   );
   return (
-    <div className="chart-canvas">
-      <svg
-        viewBox="0 0 1000 300"
-        role="img"
-        aria-labelledby="author-flow-title author-flow-desc"
-      >
-        <title id="author-flow-title">
-          Author, topic, and venue co-occurrence flow
-        </title>
-        <desc id="author-flow-desc">
-          Ribbons group metadata paths within returned publication records. They
-          do not represent citations.
-        </desc>
-        <text x="20" y="18" className="chart-axis-label">
-          Authors
-        </text>
-        <text x="500" y="18" textAnchor="middle" className="chart-axis-label">
-          OpenAlex topics
-        </text>
-        <text x="980" y="18" textAnchor="end" className="chart-axis-label">
-          Venues
-        </text>
-        {[...linkCounts.entries()].map(([key, link]) => {
-          const y1 =
-            link.stage === "author"
-              ? yFor(link.from, authors.length)
-              : yFor(link.from, topics.length);
-          const y2 =
-            link.stage === "author"
-              ? yFor(link.to, topics.length)
-              : yFor(link.to, venues.length);
-          const x1 = link.stage === "author" ? 230 : 630;
-          const x2 = link.stage === "author" ? 370 : 770;
-          const width = 1 + (link.count / maxCount) * 6;
-          return (
-            <path
-              key={key}
-              d={`M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`}
-              className="chart-flow"
-              style={{ strokeWidth: width }}
-            >
-              <title>{`${link.count} returned work record${link.count === 1 ? "" : "s"} in this metadata path`}</title>
-            </path>
-          );
-        })}
-        {authors.map(([key, name], index) => (
-          <g key={key}>
-            <circle
-              cx="230"
-              cy={yFor(index, authors.length)}
-              r="5"
-              className="chart-point"
-            />
-            <text
-              x="216"
-              y={yFor(index, authors.length) + 4}
-              textAnchor="end"
-              className="chart-node-label"
-            >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-        {topics.map((name, index) => (
-          <g key={name}>
-            <circle
-              cx="500"
-              cy={yFor(index, topics.length)}
-              r="5"
-              className="chart-topic-node"
-            />
-            <text
-              x="500"
-              y={yFor(index, topics.length) - 9}
-              textAnchor="middle"
-              className="chart-node-label"
-            >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-        {venues.map((name, index) => (
-          <g key={name}>
-            <circle
-              cx="770"
-              cy={yFor(index, venues.length)}
-              r="5"
-              className="chart-venue-node"
-            />
-            <text
-              x="784"
-              y={yFor(index, venues.length) + 4}
-              className="chart-node-label"
-            >
-              {shortNodeLabel(name)}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
+    <>
+      <div className="chart-canvas">
+        <svg
+          viewBox="0 0 1000 300"
+          role="img"
+          aria-labelledby="author-flow-title author-flow-desc"
+        >
+          <title id="author-flow-title">
+            Author, topic, and venue co-occurrence flow
+          </title>
+          <desc id="author-flow-desc">
+            Ribbons group metadata paths within returned publication records.
+            They do not represent citations.
+          </desc>
+          <text x="20" y="18" className="chart-axis-label">
+            Authors
+          </text>
+          <text x="500" y="18" textAnchor="middle" className="chart-axis-label">
+            OpenAlex topics
+          </text>
+          <text x="980" y="18" textAnchor="end" className="chart-axis-label">
+            Venues
+          </text>
+          {[...linkCounts.entries()].map(([key, link]) => {
+            const y1 =
+              link.stage === "author"
+                ? yFor(link.from, authors.length)
+                : yFor(link.from, topics.length);
+            const y2 =
+              link.stage === "author"
+                ? yFor(link.to, topics.length)
+                : yFor(link.to, venues.length);
+            const x1 = link.stage === "author" ? 230 : 630;
+            const x2 = link.stage === "author" ? 370 : 770;
+            const width = 1 + (link.count / maxCount) * 6;
+            return (
+              <path
+                key={key}
+                d={`M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`}
+                className="chart-flow"
+                style={{ strokeWidth: width }}
+              >
+                <title>{`${link.count} returned work record${link.count === 1 ? "" : "s"} in this metadata path`}</title>
+              </path>
+            );
+          })}
+          {authors.map(([key, name], index) => (
+            <g key={key}>
+              <circle
+                cx="230"
+                cy={yFor(index, authors.length)}
+                r="5"
+                className="chart-point"
+              />
+              <text
+                x="216"
+                y={yFor(index, authors.length) + 4}
+                textAnchor="end"
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+          {topics.map((name, index) => (
+            <g key={name}>
+              <circle
+                cx="500"
+                cy={yFor(index, topics.length)}
+                r="5"
+                className="chart-topic-node"
+              />
+              <text
+                x="500"
+                y={yFor(index, topics.length) - 9}
+                textAnchor="middle"
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+          {venues.map((name, index) => (
+            <g key={name}>
+              <circle
+                cx="770"
+                cy={yFor(index, venues.length)}
+                r="5"
+                className="chart-venue-node"
+              />
+              <text
+                x="784"
+                y={yFor(index, venues.length) + 4}
+                className="chart-node-label"
+              >
+                {shortNodeLabel(name)}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+      <ChartDataTable
+        label="View author, topic, and venue paths as a table"
+        headers={["Author", "Assigned topic", "Venue", "Returned works"]}
+        rows={paths.map((path) => [
+          path.authorName,
+          path.topic,
+          path.venue,
+          path.count,
+        ])}
+      />
+    </>
   );
 }
 
@@ -881,111 +1028,135 @@ function TextMap({
     return category < 0 ? "chart-point" : `chart-point topic-${category}`;
   };
   return (
-    <div className="chart-canvas text-map-canvas">
-      <div className="text-map-controls">
-        <label htmlFor="text-threshold">
-          Minimum term similarity <strong>{threshold.toFixed(2)}</strong>
-        </label>
-        <input
-          id="text-threshold"
-          className="year-filter"
-          type="range"
-          min="0.05"
-          max="0.8"
-          step="0.05"
-          value={threshold}
-          onChange={(event) => setThreshold(Number(event.target.value))}
-        />
-      </div>
-      <svg
-        viewBox="0 0 880 300"
-        role="group"
-        aria-labelledby="text-map-title"
-        aria-describedby="text-map-desc"
-      >
-        <title id="text-map-title">Local TF-IDF text profile map</title>
-        <desc id="text-map-desc">
-          A two-dimensional projection of term-weighted title and abstract
-          vectors for up to 50 returned works. Dashed lines show cosine term
-          similarity, not citation.
-        </desc>
-        {edges.map(([a, b]) => (
-          <line
-            key={`${a}-${b}`}
-            x1={positions[a].x}
-            y1={positions[a].y}
-            x2={positions[b].x}
-            y2={positions[b].y}
-            className="chart-text-edge"
+    <>
+      <div className="chart-canvas text-map-canvas">
+        <div className="text-map-controls">
+          <label htmlFor="text-threshold">
+            Minimum term similarity <strong>{threshold.toFixed(2)}</strong>
+          </label>
+          <input
+            id="text-threshold"
+            className="year-filter"
+            type="range"
+            min="0.05"
+            max="0.8"
+            step="0.05"
+            value={threshold}
+            onChange={(event) => setThreshold(Number(event.target.value))}
           />
-        ))}
-        {mappedWorks.map((work, index) => (
-          <g
-            key={work.id}
-            className="chart-mark"
-            role="button"
-            tabIndex={0}
-            aria-label={`Select ${work.title}; term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(2) : "not compared to a selected work"}`}
-            onClick={() => onSelect(work.id)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                if (event.key === " ") event.preventDefault();
-                onSelect(work.id);
-              }
-            }}
-          >
-            <title>{`${work.title} · cosine term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(3) : "not available"} to selected paper`}</title>
-            <circle
-              cx={positions[index].x}
-              cy={positions[index].y}
-              r={work.id === selectedId ? 8 : 5}
-              className={
-                work.id === selectedId
-                  ? "chart-point selected"
-                  : topicColor(work)
-              }
-            />
-          </g>
-        ))}
-        {(() => {
-          if (selectedIndex < 0) return null;
-          return (
-            <text
-              x={positions[selectedIndex].x + 10}
-              y={positions[selectedIndex].y - 10}
-              className="chart-point-label"
-              pointerEvents="none"
-            >
-              {shortTitle(mappedWorks[selectedIndex].title)}
-            </text>
-          );
-        })()}
-        <text x="440" y="296" textAnchor="middle" className="chart-axis-label">
-          Text profile dimension 1
-        </text>
-        <text
-          x="12"
-          y="150"
-          textAnchor="middle"
-          transform="rotate(-90 12 150)"
-          className="chart-axis-label"
+        </div>
+        <svg
+          viewBox="0 0 880 300"
+          role="group"
+          aria-labelledby="text-map-title"
+          aria-describedby="text-map-desc"
         >
-          Text profile dimension 2
-        </text>
-      </svg>
-      <div className="text-map-legend" aria-label="Topic colors">
-        {topicCategories.map((topic, index) => (
-          <span key={topic}>
-            <i className={`topic-swatch topic-${index}`} />
-            {topic.length > 30 ? `${topic.slice(0, 27)}…` : topic}
-          </span>
-        ))}
+          <title id="text-map-title">Local TF-IDF text profile map</title>
+          <desc id="text-map-desc">
+            A two-dimensional projection of term-weighted title and abstract
+            vectors for up to 50 returned works. Dashed lines show cosine term
+            similarity, not citation.
+          </desc>
+          {edges.map(([a, b]) => (
+            <line
+              key={`${a}-${b}`}
+              x1={positions[a].x}
+              y1={positions[a].y}
+              x2={positions[b].x}
+              y2={positions[b].y}
+              className="chart-text-edge"
+            />
+          ))}
+          {mappedWorks.map((work, index) => (
+            <g
+              key={work.id}
+              className="chart-mark"
+              role="button"
+              tabIndex={0}
+              aria-label={`Select ${work.title}; term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(2) : "not compared to a selected work"}`}
+              onClick={() => onSelect(work.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  if (event.key === " ") event.preventDefault();
+                  onSelect(work.id);
+                }
+              }}
+            >
+              <title>{`${work.title} · cosine term similarity ${selectedIndex >= 0 ? similarities[selectedIndex][index].toFixed(3) : "not available"} to selected paper`}</title>
+              <circle
+                cx={positions[index].x}
+                cy={positions[index].y}
+                r={work.id === selectedId ? 8 : 5}
+                className={
+                  work.id === selectedId
+                    ? "chart-point selected"
+                    : topicColor(work)
+                }
+              />
+            </g>
+          ))}
+          {(() => {
+            if (selectedIndex < 0) return null;
+            return (
+              <text
+                x={positions[selectedIndex].x + 10}
+                y={positions[selectedIndex].y - 10}
+                className="chart-point-label"
+                pointerEvents="none"
+              >
+                {shortTitle(mappedWorks[selectedIndex].title)}
+              </text>
+            );
+          })()}
+          <text
+            x="440"
+            y="296"
+            textAnchor="middle"
+            className="chart-axis-label"
+          >
+            Text profile dimension 1
+          </text>
+          <text
+            x="12"
+            y="150"
+            textAnchor="middle"
+            transform="rotate(-90 12 150)"
+            className="chart-axis-label"
+          >
+            Text profile dimension 2
+          </text>
+        </svg>
+        <div className="text-map-legend" aria-label="Topic colors">
+          {topicCategories.map((topic, index) => (
+            <span key={topic}>
+              <i className={`topic-swatch topic-${index}`} />
+              {topic.length > 30 ? `${topic.slice(0, 27)}…` : topic}
+            </span>
+          ))}
+        </div>
+        <div className="text-map-note">
+          Node color shows the first OpenAlex topic when available. Layout uses
+          title and abstract terms; links show cosine overlap.
+        </div>
       </div>
-      <div className="text-map-note">
-        Node color shows the first OpenAlex topic when available. Layout uses
-        title and abstract terms; links show cosine overlap.
-      </div>
-    </div>
+      <>
+        <ChartDataTable
+          label="View text-map similarities as a table"
+          headers={[
+            "Publication",
+            "Cosine term similarity to selected",
+            "First assigned topic",
+          ]}
+          rows={mappedWorks.map((work, index) => [
+            work.title,
+            selectedIndex >= 0
+              ? similarities[selectedIndex][index].toFixed(3)
+              : "Not compared",
+            work.topics?.[0] ?? "Unavailable",
+          ])}
+        />
+      </>
+    </>
   );
 }
 
@@ -1013,67 +1184,88 @@ function CitationDistribution({ works }: { works: ChartWork[] }) {
   });
   const peak = Math.max(...buckets.map((bucket) => bucket.count), 1);
   return (
-    <div className="chart-canvas">
-      <svg
-        viewBox="0 0 880 300"
-        role="img"
-        aria-labelledby="distribution-title distribution-desc"
-      >
-        <title id="distribution-title">
-          Provider-reported citation count distribution
-        </title>
-        <desc id="distribution-desc">
-          Bars show the number of returned works in each equal-width range of
-          OpenAlex citation totals. These counts do not measure quality.
-        </desc>
-        {[0, 1, 2, 3, 4].map((step) => {
-          const y = 250 - (step / 4) * 210;
-          return (
-            <g key={step}>
-              <line x1="70" y1={y} x2="835" y2={y} className="chart-gridline" />
-              <text
-                x="58"
-                y={y + 4}
-                textAnchor="end"
-                className="chart-axis-label"
-              >
-                {Math.round((peak * step) / 4)}
-              </text>
-            </g>
-          );
-        })}
-        {buckets.map((bucket, index) => {
-          const slot = 750 / buckets.length;
-          const x = 80 + index * slot + 22;
-          const height = (bucket.count / peak) * 210;
-          return (
-            <g key={index}>
-              <rect
-                x={x}
-                y={250 - height}
-                width={slot - 44}
-                height={height}
-                rx="3"
-                className="chart-bar"
-              >
-                <title>{`${bucket.count} works · ${bucket.low}–${bucket.high} provider-reported citations`}</title>
-              </rect>
-              <text
-                x={x + (slot - 44) / 2}
-                y="273"
-                textAnchor="middle"
-                className="chart-axis-label"
-              >
-                {bucket.low}–{bucket.high}
-              </text>
-            </g>
-          );
-        })}
-        <text x="450" y="296" textAnchor="middle" className="chart-axis-label">
-          Provider-reported citation count · OpenAlex
-        </text>
-      </svg>
-    </div>
+    <>
+      <div className="chart-canvas">
+        <svg
+          viewBox="0 0 880 300"
+          role="img"
+          aria-labelledby="distribution-title distribution-desc"
+        >
+          <title id="distribution-title">
+            Provider-reported citation count distribution
+          </title>
+          <desc id="distribution-desc">
+            Bars show the number of returned works in each equal-width range of
+            OpenAlex citation totals. These counts do not measure quality.
+          </desc>
+          {[0, 1, 2, 3, 4].map((step) => {
+            const y = 250 - (step / 4) * 210;
+            return (
+              <g key={step}>
+                <line
+                  x1="70"
+                  y1={y}
+                  x2="835"
+                  y2={y}
+                  className="chart-gridline"
+                />
+                <text
+                  x="58"
+                  y={y + 4}
+                  textAnchor="end"
+                  className="chart-axis-label"
+                >
+                  {Math.round((peak * step) / 4)}
+                </text>
+              </g>
+            );
+          })}
+          {buckets.map((bucket, index) => {
+            const slot = 750 / buckets.length;
+            const x = 80 + index * slot + 22;
+            const height = (bucket.count / peak) * 210;
+            return (
+              <g key={index}>
+                <rect
+                  x={x}
+                  y={250 - height}
+                  width={slot - 44}
+                  height={height}
+                  rx="3"
+                  className="chart-bar"
+                >
+                  <title>{`${bucket.count} works · ${bucket.low}–${bucket.high} provider-reported citations`}</title>
+                </rect>
+                <text
+                  x={x + (slot - 44) / 2}
+                  y="273"
+                  textAnchor="middle"
+                  className="chart-axis-label"
+                >
+                  {bucket.low}–{bucket.high}
+                </text>
+              </g>
+            );
+          })}
+          <text
+            x="450"
+            y="296"
+            textAnchor="middle"
+            className="chart-axis-label"
+          >
+            Provider-reported citation count · OpenAlex
+          </text>
+        </svg>
+      </div>
+      <ChartDataTable
+        label="View citation distribution as a table"
+        headers={["Provider citation count range", "Returned works"]}
+        rows={buckets.map((bucket) => [
+          `${bucket.low}–${bucket.high}`,
+          bucket.count,
+        ])}
+      />
+    </>
   );
 }
 
@@ -1149,6 +1341,12 @@ export function ResearchCharts({
         {mode === "distribution" ? (
           <CitationDistribution works={works} />
         ) : null}
+        <WorkDataTable
+          works={works}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          label={`Select ${modeDetails.find((item) => item.id === mode)?.label ?? "chart"} publications and observed citation links from a table`}
+        />
       </div>
       <p className="chart-provenance">
         {mode === "timeline"

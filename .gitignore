@@ -96,3 +96,6 @@ IMPLEMENTATION_PLAN.md
 PROGRESS.md
 
 .wrangler
+
+apps/web/test-results/
+apps/web/playwright-report/

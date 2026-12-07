@@ -637,7 +637,7 @@ a {
 }
 .chart-axis-label,
 .chart-node-label {
-  fill: #75817b;
+  fill: #56665d;
   font-size: 12px;
   font-family: Arial, Helvetica, sans-serif;
 }
@@ -2144,6 +2144,9 @@ a {
   stroke: #f0c46b;
 }
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {
@@ -2370,6 +2373,142 @@ a {
 .theme-dark .chart-provenance {
   fill: #a5b3aa;
   color: #94a39a;
+}
+.chart-data-alternative {
+  padding: 0 14px 12px;
+  background: var(--panel);
+}
+.chart-data-alternative > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0 8px;
+  color: #43564f;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chart-data-alternative > summary:hover {
+  text-decoration: underline;
+}
+.chart-data-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #dfe6e0;
+  border-radius: 6px;
+}
+.chart-data-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #35483e;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+.chart-data-scroll caption {
+  padding: 9px 12px;
+  color: #43564f;
+  font-weight: 600;
+  text-align: left;
+}
+.chart-data-scroll th,
+.chart-data-scroll td {
+  padding: 9px 12px;
+  border-top: 1px solid #dfe6e0;
+  vertical-align: top;
+}
+.chart-data-scroll thead th {
+  background: #f1f5f2;
+  font-weight: 600;
+}
+.chart-data-scroll tbody th {
+  min-width: 200px;
+  font-weight: 500;
+}
+.chart-data-scroll tbody th button {
+  min-height: 36px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #284a3e;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: #87988c;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.chart-data-scroll tbody th button[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration-color: currentColor;
+}
+.theme-dark .chart-data-alternative {
+  background: #1a231e;
+}
+.theme-dark .chart-data-alternative > summary,
+.theme-dark .chart-data-scroll table,
+.theme-dark .chart-data-scroll caption {
+  color: #d1ddd4;
+}
+.theme-dark .chart-data-scroll {
+  border-color: #405147;
+}
+.theme-dark .chart-data-scroll th,
+.theme-dark .chart-data-scroll td {
+  border-color: #405147;
+}
+.theme-dark .chart-data-scroll thead th {
+  background: #26352c;
+}
+.theme-dark .chart-data-scroll tbody th button {
+  color: #c8e1ce;
+  text-decoration-color: #a3b8a9;
+}
+.theme-dark :focus-visible {
+  outline-color: #f0c46b;
+}
+
+.brand-beta,
+.welcome-state p,
+.provenance-strip a,
+.results-actions button,
+.selected.result-row .result-index,
+.filter-bar label,
+.filter-bar > span,
+.release-head,
+.release-card small,
+.release-card a,
+.help-link,
+.eyebrow,
+.eyebrow-muted,
+.panel-kicker,
+.graph-scope,
+.tag-type,
+.results-footnote,
+.results-footnote > span:last-child {
+  color: #4b5c52 !important;
+}
+.theme-dark .brand-beta,
+.theme-dark .welcome-state p,
+.theme-dark .provenance-strip a,
+.theme-dark .results-actions button,
+.theme-dark .selected.result-row .result-index,
+.theme-dark .result-count strong,
+.theme-dark .provenance-strip strong,
+.theme-dark .filter-bar label,
+.theme-dark .filter-bar > span,
+.theme-dark .release-head,
+.theme-dark .release-card small,
+.theme-dark .release-card a,
+.theme-dark .help-link,
+.theme-dark .eyebrow,
+.theme-dark .eyebrow-muted,
+.theme-dark .panel-kicker,
+.theme-dark .graph-scope,
+.theme-dark .tag-type,
+.theme-dark .results-footnote,
+.theme-dark .results-footnote > span:last-child {
+  color: #b9c7bd !important;
 }
 .theme-dark .chart-point-label {
   fill: #c0d1c6;
