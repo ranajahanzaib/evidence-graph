@@ -23,6 +23,8 @@ jobs:
       - run: pnpm --filter web exec tsc --noEmit
       - run: pnpm --filter web exec tsc --project ../../worker/tsconfig.json
       - run: pnpm --filter web build
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: pnpm --filter web test:a11y
 
   pipeline:
     runs-on: ubuntu-latest

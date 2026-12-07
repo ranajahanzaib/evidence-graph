@@ -27,7 +27,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type Sigma from "sigma";
 import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
-import { ResearchCharts } from "./research-charts";
+import { ResearchCharts, WorkDataTable } from "./research-charts";
 
 type Work = {
   id: string;
@@ -544,13 +544,13 @@ export default function Home() {
         Skip to workspace
       </a>
       <aside className="sidebar">
-        <a className="brand" href="#top" aria-label="EvidenceGraph home">
+        <a className="brand" href="#top" aria-label="evidencegraph BETA">
           <span className="brand-mark">
             <Network size={19} strokeWidth={1.8} />
           </span>
           <span>
             evidence<span className="brand-light">graph</span>
-          </span>
+          </span>{" "}
           <span className="brand-beta">BETA</span>
         </a>
         <div className="sidebar-label">WORKSPACE</div>
@@ -613,6 +613,7 @@ export default function Home() {
           <button
             className="help-link"
             type="button"
+            aria-label="About the evidence"
             onClick={() =>
               setNotice(
                 "EvidenceGraph keeps citation links distinct from semantic similarity. Citation counts come from the provider and are not measures of research quality.",
@@ -659,7 +660,7 @@ export default function Home() {
             </div>
             <button
               className="export-button"
-              aria-label="Export search results as CSV"
+              aria-label="Export results as CSV"
               disabled={!response?.works.length}
               onClick={exportResults}
             >
@@ -812,6 +813,12 @@ export default function Home() {
                     </div>
                   </>
                 )}
+              />
+              <WorkDataTable
+                works={visibleWorks}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                label="View citation graph works and links as a table"
               />
             </section>
 
@@ -1074,9 +1081,13 @@ export default function Home() {
                     )}
                   </div>
                   <div className="inspector-footer">
-                    {doiUrl(selected.doi) || openAlexSourceUrl(selected.sourceId) ? (
+                    {doiUrl(selected.doi) ||
+                    openAlexSourceUrl(selected.sourceId) ? (
                       <a
-                        href={doiUrl(selected.doi) ?? openAlexSourceUrl(selected.sourceId)!}
+                        href={
+                          doiUrl(selected.doi) ??
+                          openAlexSourceUrl(selected.sourceId)!
+                        }
                         target="_blank"
                         rel="noreferrer"
                       >
