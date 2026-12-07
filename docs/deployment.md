@@ -68,6 +68,32 @@ The live demo does not require `EVIDENCEGRAPH_API_URL`. If you set it, use a
 reachable API URL and account for that service's deployment, availability, and
 access controls separately.
 
+## Expose the optional Axum API
+
+The API defaults to allowing browser requests only from
+`http://localhost:3000`. Set `WEB_ORIGIN` to one exact `http://` or `https://`
+origin for the deployed web app; wildcard origins, credentials, paths, queries,
+and fragments are rejected at startup. Keep the API behind a TLS-terminating
+reverse proxy or managed gateway, restrict network access to that proxy where
+possible, and set the proxy's own request and connection limits. The in-process
+limit is 120 requests per peer IP per 60-second window, so clients behind one proxy share
+a bucket; forwarded IP headers are deliberately not trusted. Multiple API
+replicas have independent counters. The API exposes only read-only health,
+search, and one-hop relationship routes. It has no ingestion or administration
+routes, HTML rendering, outbound URL fetch feature, or server-backed workspace
+write routes. JSON values are rendered by the web application; keep framework
+escaping enabled and do not insert record text into raw HTML.
+
+Search pages are capped at 50 works, relationship pages at 50 works with an
+offset capped at 10,000, URIs at 2048 bytes, request bodies at 1 KiB, and each
+request at 12 seconds. These are configuration-safe defaults for the current
+read-only API surface, not a claim of protection against volumetric denial of
+service. Apply gateway-level rate limits and payload controls before exposing
+the service to untrusted traffic. Provide database URLs through the runtime
+environment and keep them out of logs and source control. Client error
+responses use fixed messages; operational logs should remain restricted to
+the service operator.
+
 ## Verify locally and deploy manually
 
 From the repository root:
