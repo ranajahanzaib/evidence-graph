@@ -4,12 +4,17 @@ import {
   BarChart3,
   GitBranch,
   Network,
+  Route,
   ScanSearch,
   Waves,
   Waypoints,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
+import {
+  DEFAULT_CITATION_PATH_LIMITS,
+  findShortestCitationPath,
+} from "./citation-paths";
 import { deriveCitationRelationshipMetrics } from "./relationship-metrics";
 
 export type ChartWork = {
@@ -33,7 +38,8 @@ export type ChartMode =
   | "alluvial"
   | "textmap"
   | "distribution"
-  | "relationships";
+  | "relationships"
+  | "paths";
 
 const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "network", label: "Network", Icon: Network },
@@ -44,6 +50,7 @@ const modeDetails: { id: ChartMode; label: string; Icon: typeof Network }[] = [
   { id: "textmap", label: "Text map", Icon: ScanSearch },
   { id: "distribution", label: "Citations", Icon: BarChart3 },
   { id: "relationships", label: "Shared relationships", Icon: Waypoints },
+  { id: "paths", label: "Citation paths", Icon: Route },
 ];
 
 const shortTitle = (title: string) =>
@@ -1338,6 +1345,115 @@ function RelationshipMetricsTable({
   );
 }
 
+function CitationPathView({
+  works,
+  selectedId,
+}: {
+  works: ChartWork[];
+  selectedId: string | null;
+}) {
+  const initialStart = selectedId && works.some((work) => work.id === selectedId)
+    ? selectedId
+    : (works[0]?.id ?? "");
+  const [startId, setStartId] = useState(initialStart);
+  const [targetId, setTargetId] = useState(
+    works.find((work) => work.id !== initialStart)?.id ?? "",
+  );
+  const [maxDepth, setMaxDepth] = useState(DEFAULT_CITATION_PATH_LIMITS.maxDepth);
+  const [maxNodes, setMaxNodes] = useState(DEFAULT_CITATION_PATH_LIMITS.maxNodes);
+  const [maxEdges, setMaxEdges] = useState(DEFAULT_CITATION_PATH_LIMITS.maxEdges);
+  const [maxTimeMs, setMaxTimeMs] = useState(DEFAULT_CITATION_PATH_LIMITS.maxTimeMs);
+  const [result, setResult] = useState<ReturnType<typeof findShortestCitationPath> | null>(null);
+  const workById = new Map(works.map((work) => [work.id, work]));
+  const idsInOrder = result?.status === "found" ? [...result.workIds].reverse() : [];
+
+  return (
+    <section className="citation-path-view" aria-labelledby="citation-path-heading">
+      <h3 id="citation-path-heading">Shortest observed citation path</h3>
+      <p className="citation-path-scope">
+        Search is limited to {works.length} works currently loaded in this graph and their observed reference edges.
+        It does not search or rule out paths in the full indexed corpus.
+      </p>
+      {works.length < 2 ? (
+        <ChartEmpty message="Load at least two works into the graph before searching for a path." />
+      ) : null}
+      <div className="citation-path-controls">
+        <label>
+          Starting publication
+          <select value={startId} onChange={(event) => { setStartId(event.target.value); setResult(null); }}>
+            {works.map((work) => <option key={work.id} value={work.id}>{work.title}</option>)}
+          </select>
+        </label>
+        <label>
+          Destination publication
+          <select value={targetId} onChange={(event) => { setTargetId(event.target.value); setResult(null); }}>
+            {works.map((work) => <option key={work.id} value={work.id}>{work.title}</option>)}
+          </select>
+        </label>
+        <label>
+          Maximum path length
+          <select value={maxDepth} onChange={(event) => { setMaxDepth(Number(event.target.value)); setResult(null); }}>
+            {[2, 4, 6, 8].map((value) => <option key={value} value={value}>{value} edges</option>)}
+          </select>
+        </label>
+        <label>
+          Maximum nodes
+          <select value={maxNodes} onChange={(event) => { setMaxNodes(Number(event.target.value)); setResult(null); }}>
+            {[50, 100, 200].map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+        <label>
+          Maximum edges
+          <select value={maxEdges} onChange={(event) => { setMaxEdges(Number(event.target.value)); setResult(null); }}>
+            {[250, 500, 1000].map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+        <label>
+          Maximum search time
+          <select value={maxTimeMs} onChange={(event) => { setMaxTimeMs(Number(event.target.value)); setResult(null); }}>
+            {[50, 100, 250].map((value) => <option key={value} value={value}>{value} ms</option>)}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="citation-path-submit"
+          disabled={!startId || !targetId || startId === targetId}
+          onClick={() => setResult(findShortestCitationPath(works, startId, targetId, { maxDepth, maxNodes, maxEdges, maxTimeMs }))}
+        >
+          Find shortest path
+        </button>
+      </div>
+      <p className="citation-path-method">
+        Edges follow observed citation direction from citing work to cited work. The lineage list reverses the path to show cited works first; reported years are shown as supplied and may contain chronology anomalies.
+      </p>
+      {result?.status === "found" ? (
+        <div className="citation-path-result" role="status">
+          <p>{result.workIds.length - 1} observed edges · {result.exploredNodes} nodes and {result.exploredEdges} edges examined</p>
+          <ol aria-label="Citation lineage, cited work first">
+            {idsInOrder.map((id, index) => {
+              const work = workById.get(id);
+              if (!work) return null;
+              return (
+                <li key={id}>
+                  <span className="citation-path-year">{work.year ?? "Year unknown"}</span>
+                  <span>{work.title}</span>
+                  {index < idsInOrder.length - 1 ? <small>Cited by the next work</small> : null}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ) : null}
+      {result?.status === "not-found-limited" ? (
+        <ChartEmpty message={`No path was found within these limits (${result.limits.maxDepth} edges deep, ${result.limits.maxNodes} nodes, ${result.limits.maxEdges} edges, ${result.limits.maxTimeMs} ms). Search stopped before exhausting the loaded graph; this says nothing about paths in the indexed corpus.`} />
+      ) : null}
+      {result?.status === "not-found-complete" ? (
+        <ChartEmpty message={`No path connects these works in the loaded graph after examining ${result.exploredNodes} nodes and ${result.exploredEdges} edges. The search was complete for this loaded scope only; the indexed corpus may contain other paths.`} />
+      ) : null}
+    </section>
+  );
+}
+
 function SharedRelationships({
   coCitation,
   bibliographicCoupling,
@@ -1427,6 +1543,9 @@ export function ResearchCharts({
     () => deriveCitationRelationshipMetrics(works),
     [works],
   );
+  const pathScopeKey = works
+    .map((work) => `${work.id}:${work.referencedWorks.length}`)
+    .join("|");
 
   return (
     <>
@@ -1475,6 +1594,13 @@ export function ResearchCharts({
             works={works}
           />
         ) : null}
+        {mode === "paths" ? (
+          <CitationPathView
+            key={`${selectedId ?? ""}:${pathScopeKey}`}
+            works={works}
+            selectedId={selectedId}
+          />
+        ) : null}
         <WorkDataTable
           works={works}
           selectedId={selectedId}
@@ -1507,6 +1633,9 @@ export function ResearchCharts({
           : null}
         {mode === "relationships"
           ? "Co-citation counts use citing works returned in this view. Bibliographic coupling uses OpenAlex reference IDs reported on returned works, including references to works outside this view. A pair omitted from either table may reflect partial source or graph coverage; it does not establish that the relationship is absent from the full corpus."
+          : null}
+        {mode === "paths"
+          ? "Path results use only explicit citation edges whose endpoints are loaded. A complete search means complete within the loaded graph and configured limits, not proof about the full indexed corpus."
           : null}
         {mode === "network"
           ? "Directed links come from OpenAlex reference records among loaded works."

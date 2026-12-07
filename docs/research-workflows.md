@@ -37,6 +37,9 @@ semantic or hybrid retrieval are not connected.
 | Author · topic · venue | Metadata paths on returned records            | Co-occurrence only; paths do not represent citations.                       |
 | Text map               | Bounded title and abstract TF-IDF projection  | Term similarity only; never a citation.                                     |
 | Citation distribution  | Provider-reported citation counts             | External provider counts, not the displayed edge count or a quality score.  |
+| Shared relationships   | Currently loaded citation edges and references | Separate co-citation and bibliographic-coupling metrics with their evidence. |
+| Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
+| Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
 
 The screenshots in [`docs/screenshots`](screenshots/) are captures of the
 running workspace with returned publication records. Their displayed counts
@@ -47,10 +50,9 @@ corpus-wide measurements.
 
 The current application reports counts for returned works and observed edges
 and provides the listed visualizations. It does not calculate corpus-wide
-centrality, communities, citation bursts, co-citation, bibliographic coupling,
-or semantic-citation gap candidates. There is no gap-detection method or
-discovery ranking to interpret. These features must not be inferred from the
-current charts.
+centrality, communities, citation bursts, or semantic-citation gap candidates.
+There is no gap-detection method or discovery ranking to interpret. These
+features must not be inferred from the current charts.
 
 ## Evaluation and performance
 

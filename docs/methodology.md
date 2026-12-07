@@ -6,6 +6,8 @@ An edge is created only when an OpenAlex work's `referenced_works` entry resolve
 
 An unresolved provider ID is recorded with the citing work, provider ID, source release, and reason. It is not converted into a citation edge. Self-references are skipped. Chronology anomalies are retained and reported because dates may describe preprints, versions, corrections, or metadata errors.
 
+The citation path view performs a bounded breadth-first search over observed edges whose endpoints are currently loaded in the workspace. It reports paths from citing to cited works and displays the lineage in reverse order, with cited works first and reported years visible. Search limits apply to depth, nodes, edges, and elapsed search time. A complete search with no path means no path in the loaded graph; it does not establish that the full indexed corpus has no path.
+
 ## Counts
 
 `provider_cited_by_count` comes from OpenAlex. It can include works outside the current indexed subset. The graph edge count is the number of resolved citation relationships among works currently loaded through search or explicit one-hop expansion. These quantities are not interchangeable.
@@ -20,4 +22,4 @@ The initial deterministic ID only deduplicates the same OpenAlex work ID. DOI st
 
 ## Scientific limits
 
-Citation frequency is not evidence of scientific validity. Citation absence in an index is not proof that a work is uncited. Similarity, co-citation, bibliographic coupling, citation intent, and replication are not inferred by the current version.
+Citation frequency is not evidence of scientific validity. Citation absence in an index is not proof that a work is uncited. Text similarity never creates a citation edge. Co-citation and bibliographic coupling are separate metrics calculated from shared observed citation evidence; they do not imply citation intent, agreement, correctness, or replication.
