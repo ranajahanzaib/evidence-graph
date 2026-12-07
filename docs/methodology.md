@@ -8,6 +8,10 @@ An unresolved provider ID is recorded with the citing work, provider ID, source 
 
 The citation path view performs a bounded breadth-first search over observed edges whose endpoints are currently loaded in the workspace. It reports paths from citing to cited works and displays the lineage in reverse order, with cited works first and reported years visible. Search limits apply to depth, nodes, edges, and elapsed search time. A complete search with no path means no path in the loaded graph; it does not establish that the full indexed corpus has no path.
 
+## Communities and citation flows
+
+Communities are deterministic weakly connected components of the currently visible citation graph. Citation direction is ignored for component membership, edges are unweighted, self-edges are excluded, and isolated works remain as one-work components. Component labels are generated for the current scope and are not persistent identifiers. Topic and venue flows keep citation direction and group edges by the first reported topic or the reported publication venue at each endpoint. These classifications come from source records; works or edges without the selected field remain unassigned and are included in coverage counts.
+
 ## Counts
 
 `provider_cited_by_count` comes from OpenAlex. It can include works outside the current indexed subset. The graph edge count is the number of resolved citation relationships among works currently loaded through search or explicit one-hop expansion. These quantities are not interchangeable.

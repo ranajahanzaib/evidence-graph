@@ -39,7 +39,7 @@ semantic or hybrid retrieval are not connected.
 | Citation distribution  | Provider-reported citation counts             | External provider counts, not the displayed edge count or a quality score.  |
 | Shared relationships   | Currently loaded citation edges and references | Separate co-citation and bibliographic-coupling metrics with their evidence. |
 | Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
-| Citation paths         | Currently loaded works and observed edges      | Bounded shortest path; no path in this scope is not a corpus-wide absence.   |
+| Communities & flows    | Loaded citation edges, topics, and venues      | Weak components are inferred; topic and venue labels remain source assigned. |
 
 The screenshots in [`docs/screenshots`](screenshots/) are captures of the
 running workspace with returned publication records. Their displayed counts
@@ -49,10 +49,12 @@ corpus-wide measurements.
 ## Analytics and discovery
 
 The current application reports counts for returned works and observed edges
-and provides the listed visualizations. It does not calculate corpus-wide
-centrality, communities, citation bursts, or semantic-citation gap candidates.
-There is no gap-detection method or discovery ranking to interpret. These
-features must not be inferred from the current charts.
+and provides the listed visualizations. Community components and citation
+flows cover only the currently loaded graph; they are not corpus-wide results.
+It does not calculate corpus-wide centrality, citation bursts, or
+semantic-citation gap candidates. There is no gap-detection method or discovery
+ranking to interpret. These features must not be inferred from the current
+charts.
 
 ## Evaluation and performance
 
