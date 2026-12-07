@@ -2594,6 +2594,117 @@ a {
 .theme-dark .relationship-section h3 {
   color: #e1eae4;
 }
+.citation-path-view {
+  padding: 12px 14px 18px;
+}
+.citation-path-view h3 {
+  margin: 0 0 8px;
+  color: #263d31;
+  font-size: 17px;
+}
+.citation-path-scope,
+.citation-path-method {
+  max-width: 1000px;
+  color: #43564b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.citation-path-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0;
+}
+.citation-path-controls label {
+  display: grid;
+  gap: 5px;
+  color: #34483b;
+  font-size: 12px;
+  font-weight: 650;
+}
+.citation-path-controls select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #cbd8ce;
+  border-radius: 8px;
+  background: #fff;
+  color: #21372a;
+  font: inherit;
+}
+.citation-path-submit {
+  min-height: 38px;
+  border: 1px solid #37634a;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #37634a;
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.citation-path-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.citation-path-result {
+  margin-top: 12px;
+}
+.citation-path-result > p {
+  color: #43564b;
+  font-size: 13px;
+}
+.citation-path-result ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.citation-path-result li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(84px, auto) 1fr;
+  gap: 4px 12px;
+  padding: 11px 12px;
+  border-left: 3px solid #58856a;
+  background: #f2f7f3;
+}
+.citation-path-result li + li {
+  border-top: 1px solid #dce8df;
+}
+.citation-path-year {
+  color: #42654e;
+  font-weight: 700;
+}
+.citation-path-result li small {
+  grid-column: 2;
+  color: #5c6e62;
+}
+.theme-dark .citation-path-view h3,
+.theme-dark .citation-path-controls label,
+.theme-dark .citation-path-result > p,
+.theme-dark .citation-path-scope,
+.theme-dark .citation-path-method {
+  color: #d5e0d8;
+}
+.theme-dark .citation-path-controls select {
+  border-color: #46574c;
+  background: #1c2821;
+  color: #e5eee8;
+}
+.theme-dark .citation-path-result li {
+  border-color: #80a98e;
+  background: #24332a;
+}
+.theme-dark .citation-path-result li + li {
+  border-color: #405147;
+}
+.theme-dark .citation-path-year,
+.theme-dark .citation-path-result li small {
+  color: #c2d0c6;
+}
 .theme-dark .relationship-badge.co-citation,
 .theme-dark .relationship-table.co-citation .relationship-badge {
   background: #4c3026;
