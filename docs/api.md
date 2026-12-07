@@ -1,5 +1,17 @@
 # API
 
+The versioned API reference is served at `GET /openapi.json` and maintained in
+[`openapi.json`](openapi.json). Every response includes an `X-Request-Id`
+header. Errors use a JSON object with an `error` message; error responses do not
+include database or provider internals. JSON response compression is enabled
+when the client advertises support. The Worker uses a typed client for the
+indexed API wire responses in [`worker/indexed-api.ts`](../worker/indexed-api.ts).
+When the Worker returns an indexed response, it preserves the API request ID and
+marks that proxied response `no-store` so the identifier stays response-specific.
+Request URIs are limited to 2048 bytes, request bodies to 1 KiB, and each client
+IP is limited to 120 requests per 60-second window. Requests over the limit
+receive `429` and `Retry-After`; a full bounded limiter returns `503`.
+
 ## Health
 
 - `GET /health` returns process health even when no database is configured.
@@ -11,22 +23,23 @@
 
 - `q` is required and must contain 2–240 characters after trimming.
 - `limit` defaults to 24 and is bounded to 1–50.
-- Request URIs are limited to 2048 bytes, request bodies to 1 KiB, and each client IP is limited to 120 requests per 60-second window. Requests over the limit receive `429` and `Retry-After`; the bounded limiter returns `503` rather than growing without limit when its client table is full.
-- Relationship identifiers are limited to 256 bytes and reject control characters.
+- Query values are validated and bounded. The response identifies the retrieval time, active dataset release when available, and total matching works.
 - Search uses a parameterized PostgreSQL full-text query over title and abstract.
 - A successful response includes retrieval time, active published release ID when available, total matching indexed works, and returned works.
 - Each work reports its internal ID, OpenAlex source ID when present, DOI, metadata, provider citation count, resolved reference targets, and abstract.
 
-The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The full OpenAPI specification, broader REST family, and authentication are not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
+The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The available API surface remains intentionally limited to supported data features; authentication is not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
 
 ## One-hop relationship expansion
 
 `GET /api/v1/works/{id}/relationships?direction=references|citations&limit=<n>&offset=<n>`
 
 - Resolves either an internal work ID or an exact provider identifier present in `work_identifiers`.
+- Relationship identifiers and cursors are limited to 256 bytes and reject control characters.
 - `direction=references` returns indexed cited works; `direction=citations` returns indexed works that cite the selected work.
-- `limit` defaults to 24 and is bounded to 1–50. `offset` defaults to 0 and is bounded to 0–10,000.
+- `limit` defaults to 24 and is bounded to 1–50. `offset` defaults to 0 and is bounded to 0–10,000 for existing clients. New clients can use `nextCursor` to continue after the last relationship ID; do not combine `cursor` and nonzero `offset`.
 - `total` counts relationships present in the indexed database, not the provider's global cited-by count.
 - Returns work metadata and the active published release identifier. It does not download a complete neighborhood or traverse multiple hops.
+- The additive `nextCursor` response field is `null` when the page is complete. Existing offset-based clients remain supported.
 
 The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. If it is unavailable, the route uses the selected OpenAlex work's `referenced_works` identifiers or the OpenAlex `cites` filter, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.

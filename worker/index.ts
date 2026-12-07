@@ -1,3 +1,8 @@
+import {
+  fetchIndexedRelationships,
+  fetchIndexedSearch,
+} from "./indexed-api";
+
 interface Env {
   OPENALEX_API_KEY?: string;
   OPENALEX_MAILTO?: string;
@@ -25,10 +30,16 @@ interface OpenAlexWork {
   abstract_inverted_index?: Record<string, number[]> | null;
 }
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, requestId?: string | null) {
+  const headers = new Headers({
+    "Cache-Control": requestId
+      ? "no-store"
+      : "public, max-age=60, s-maxage=300",
+  });
+  if (requestId) headers.set("X-Request-Id", requestId);
   return Response.json(body, {
     status,
-    headers: { "Cache-Control": "public, max-age=60, s-maxage=300" },
+    headers,
   });
 }
 
@@ -123,13 +134,13 @@ async function search(request: Request, env: Env) {
   const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
   if (apiBase) {
     try {
-      const response = await fetch(
-        `${apiBase}/api/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-        {
-          signal: AbortSignal.timeout(12_000),
-        },
+      const indexed = await fetchIndexedSearch(
+        apiBase,
+        query,
+        limit,
+        AbortSignal.timeout(12_000),
       );
-      if (response.ok) return json(await response.json());
+      return json(indexed.data, 200, indexed.requestId);
     } catch {
       // The indexed API is optional; continue with the live OpenAlex path.
     }
@@ -197,11 +208,14 @@ async function relationships(request: Request, env: Env) {
   if (apiBase) {
     try {
       const indexedId = rawWorkId || id || "";
-      const response = await fetch(
-        `${apiBase}/api/v1/works/${encodeURIComponent(indexedId)}/relationships?direction=${direction}&limit=${limit}&offset=${offset}`,
-        { signal: AbortSignal.timeout(12_000) },
+      const indexed = await fetchIndexedRelationships(
+        apiBase,
+        indexedId,
+        direction,
+        limit,
+        { offset, signal: AbortSignal.timeout(12_000) },
       );
-      if (response.ok) return json(await response.json());
+      return json(indexed.data, 200, indexed.requestId);
     } catch {
       // The indexed API is optional; continue with the live OpenAlex path.
     }

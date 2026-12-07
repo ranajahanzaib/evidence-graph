@@ -1,0 +1,111 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "EvidenceGraph API",
+    "version": "1.0.0",
+    "description": "Versioned, read-only API for health, indexed publication search, and one-hop observed citation relationships. Relationship edges represent indexed provider evidence; they are not inferred from text similarity."
+  },
+  "servers": [{ "url": "http://localhost:8080" }],
+  "tags": [
+    { "name": "Health" },
+    { "name": "Research" }
+  ],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Get this OpenAPI document",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 contract",
+            "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Check process health",
+        "responses": {
+          "200": { "description": "Process is running", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Check database readiness",
+        "responses": {
+          "200": { "description": "Database is reachable", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } } } },
+          "503": { "description": "Database is not configured or unavailable", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Readiness" } } } }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": ["Research"],
+        "summary": "Search indexed works",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string", "minLength": 2, "maxLength": 240 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 24 } }
+        ],
+        "responses": {
+          "200": { "description": "Release-aware indexed search results", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SearchResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "408": { "$ref": "#/components/responses/RequestFailure" },
+          "413": { "$ref": "#/components/responses/RequestFailure" },
+          "414": { "$ref": "#/components/responses/RequestFailure" },
+          "500": { "$ref": "#/components/responses/Unavailable" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/works/{work_id}/relationships": {
+      "get": {
+        "tags": ["Research"],
+        "summary": "List one-hop observed citation relationships",
+        "parameters": [
+          { "name": "work_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          { "name": "direction", "in": "query", "required": true, "schema": { "type": "string", "enum": ["references", "citations"] } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 24 } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0, "description": "Legacy pagination. Do not combine with cursor." } },
+          { "name": "cursor", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 256, "description": "Continue after the relationship ID returned in nextCursor. Do not combine with offset." } }
+        ],
+        "responses": {
+          "200": { "description": "Paged relationships and indexed total", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RelationshipResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "description": "Work is not in the indexed release", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "408": { "$ref": "#/components/responses/RequestFailure" },
+          "413": { "$ref": "#/components/responses/RequestFailure" },
+          "414": { "$ref": "#/components/responses/RequestFailure" },
+          "500": { "$ref": "#/components/responses/Unavailable" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "RequestId": { "description": "Unique identifier for this response", "schema": { "type": "string", "format": "uuid" } }
+    },
+    "schemas": {
+      "Health": { "type": "object", "required": ["status", "service"], "properties": { "status": { "type": "string", "const": "ok" }, "service": { "type": "string", "const": "evidencegraph-api" } } },
+      "Readiness": { "type": "object", "required": ["ready", "database"], "properties": { "ready": { "type": "boolean" }, "database": { "type": "string", "enum": ["connected", "not configured", "unavailable"] } } },
+      "AuthorEntity": { "type": "object", "required": ["id", "name"], "properties": { "id": { "type": ["string", "null"] }, "name": { "type": "string" } } },
+      "Work": { "type": "object", "required": ["id", "sourceId", "doi", "title", "year", "type", "providerCitedByCount", "authors", "authorEntities", "topics", "venue", "openAccess", "retracted", "referencedWorks", "abstract"], "properties": { "id": { "type": "string" }, "sourceId": { "type": ["string", "null"] }, "doi": { "type": ["string", "null"] }, "title": { "type": "string" }, "year": { "type": ["integer", "null"] }, "type": { "type": ["string", "null"] }, "providerCitedByCount": { "type": ["integer", "null"] }, "authors": { "type": "array", "items": { "type": "string" } }, "authorEntities": { "type": "array", "items": { "$ref": "#/components/schemas/AuthorEntity" } }, "topics": { "type": "array", "items": { "type": "string" } }, "venue": { "type": ["string", "null"] }, "openAccess": { "type": ["boolean", "null"] }, "retracted": { "type": ["boolean", "null"] }, "referencedWorks": { "type": "array", "items": { "type": "string" } }, "abstract": { "type": ["string", "null"] } } },
+      "SearchResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "works"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": ["integer", "null"] }, "works": { "type": "array", "items": { "$ref": "#/components/schemas/Work" } } } },
+      "RelationshipResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "works", "nextCursor"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": "integer" }, "works": { "type": "array", "items": { "$ref": "#/components/schemas/Work" } }, "nextCursor": { "type": ["string", "null"] } } },
+      "ApiError": { "type": "object", "required": ["error"], "properties": { "error": { "type": "string" } } }
+    },
+    "responses": {
+      "BadRequest": { "description": "Invalid or out-of-bounds request", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+      "RequestFailure": { "description": "Request timed out or exceeded a configured size limit", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+      "RateLimited": { "description": "Per-client request limit exceeded", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" }, "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+      "Unavailable": { "description": "Database or service unavailable", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+    }
+  }
+}

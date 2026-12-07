@@ -21,6 +21,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web lint
       - run: pnpm --filter web exec tsc --noEmit
+      - run: pnpm --filter web exec tsc --project ../../worker/tsconfig.json
       - run: pnpm --filter web build
 
   pipeline:
