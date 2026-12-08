@@ -28,6 +28,21 @@ commands currently provided by the pipeline CLI.
 For reproducible subsets or incremental expansions, use a TOML profile with
 `openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
 
+## Optional metadata providers
+
+Run `metadata-lookup` once per provider and source identifier. The adapters
+write a provenance-bearing observation and manifest without merging conflicting
+provider claims:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline metadata-lookup \
+  --provider crossref --identifier 10.1234/example \
+  --output data/raw/metadata/crossref-example
+```
+
+See the [provider adapter guide](../docs/data-sources.md#optional-metadata-adapters)
+for supported identifier types, configuration, and source rights notes.
+
 ## Acquire and publish Semantic Scholar
 
 ```bash

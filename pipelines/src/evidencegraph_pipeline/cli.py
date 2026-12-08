@@ -11,6 +11,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
 from evidencegraph_pipeline.openalex import ingest_openalex
 from evidencegraph_pipeline.openalex_profile import ingest_openalex_profile
 from evidencegraph_pipeline.pes2o import ingest_pes2o_v3
@@ -28,6 +29,33 @@ app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("metadata-lookup")
+def metadata_lookup(
+    provider: str = typer.Option(
+        ..., "--provider", help="crossref, datacite, pubmed, orcid, ror, unpaywall."
+    ),
+    identifier: str = typer.Option(
+        ..., "--identifier", help="Source-specific DOI, PMID, ORCID iD, or ROR ID."
+    ),
+    output: Path = typer.Option(Path("data/raw/metadata-lookup"), "--output", "-o"),
+    request_delay: float = typer.Option(0.2, min=0, max=60),
+) -> None:
+    try:
+        observation = asyncio.run(
+            lookup_metadata(provider, identifier, request_delay=request_delay)
+        )
+        manifest = write_observation(output, observation)
+    except (httpx.HTTPError, ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Metadata lookup failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(f"Provider: {manifest['source']}; status: {manifest['status']}")
+    console.print(f"Observation: {output / 'observation.json'}")
+    console.print(f"Manifest: {output / 'manifest.json'}")
+    if observation.error:
+        console.print(f"[red]Provider error:[/red] {observation.error}")
+        raise typer.Exit(code=1)
 
 
 @app.command("openalex-profile")
