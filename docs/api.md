@@ -43,3 +43,13 @@ The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and 
 - The additive `nextCursor` response field is `null` when the page is complete. Existing offset-based clients remain supported.
 
 The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. If it is unavailable, the route uses the selected OpenAlex work's `referenced_works` identifiers or the OpenAlex `cites` filter, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.
+
+## Citation context inspection
+
+`GET /api/v1/works/{id}/citation-contexts?direction=references|citations&limit=<n>&offset=<n>`
+
+- Returns provider-supplied context passages, intent labels, influential indicators, source-record identifiers, release, retrieval date, and rights note for one hop around the selected work.
+- Only rows with `display_permitted=true` are returned. The flag defaults to false and is set during Semantic Scholar acquisition or dataset import only when an operator explicitly confirms that applicable terms permit display.
+- An empty context page means no display-permitted passages were returned for that scope; it does not mean that citation relationships are absent.
+- Passage and attribution strings are rendered as text by the web app. Intent and influential indicators remain provider observations and do not establish agreement or correctness.
+- The Worker route `GET /api/citation-contexts` returns an explicit unavailable source when no indexed API is configured; it does not infer contexts from abstracts or other text.

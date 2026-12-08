@@ -147,6 +147,7 @@ async def acquire_semanticscholar(
     per_page: int = 100,
     request_delay: float = 1.0,
     resume: bool = False,
+    display_contexts: bool = False,
 ) -> dict[str, Any]:
     if not query.strip() or not 1 <= max_records <= 1000 or not 1 <= per_page <= 100:
         raise ValueError(
@@ -163,10 +164,16 @@ async def acquire_semanticscholar(
         )
     if resume and checkpoint_path.exists():
         state = json.loads(checkpoint_path.read_text())
-        if (state["query"], state["max_records"], state["per_page"]) != (
+        if (
+            state["query"],
+            state["max_records"],
+            state["per_page"],
+            state.get("display_contexts", False),
+        ) != (
             query.strip(),
             max_records,
             per_page,
+            display_contexts,
         ):
             raise ValueError(
                 "Resume configuration differs from the saved query or limits"
@@ -257,6 +264,7 @@ async def acquire_semanticscholar(
                     "query": query.strip(),
                     "max_records": max_records,
                     "per_page": per_page,
+                    "display_contexts": display_contexts,
                     "offset": offset,
                     "papers": papers,
                     "relationships": relations,
@@ -278,6 +286,7 @@ async def acquire_semanticscholar(
         "records_normalized": len(papers),
         "records_quarantined": 0,
         "relationship_observations": len(relations),
+        "citation_contexts_display_permitted": display_contexts,
         "data_license": "Refer to Semantic Scholar dataset and API terms; per-record license unavailable in API response.",
         "complete": True,
         "provenance_note": "Semantic Scholar IDs, relationships, citation contexts, intents, and influential indicators are source observations. This adapter does not infer agreement, correctness, or cross-provider identity.",
@@ -287,7 +296,12 @@ async def acquire_semanticscholar(
 
 
 def import_semanticscholar_jsonl(
-    source: Path, output: Path, *, source_release: str, dataset_kind: str = "papers"
+    source: Path,
+    output: Path,
+    *,
+    source_release: str,
+    dataset_kind: str = "papers",
+    display_contexts: bool = False,
 ) -> dict[str, Any]:
     """Normalize an authorized Semantic Scholar bulk JSONL export without downloading gated data."""
     if dataset_kind not in {"papers", "citations"}:
@@ -397,6 +411,7 @@ def import_semanticscholar_jsonl(
         "records_normalized": paper_count,
         "records_quarantined": 0,
         "relationship_observations": relation_count,
+        "citation_contexts_display_permitted": display_contexts,
         "data_license": "Refer to the supplied dataset release terms; per-record license unavailable unless present in source data.",
         "complete": True,
         "provenance_note": "Imported from a user-supplied authorized dataset artifact; no records or links are inferred.",

@@ -33,6 +33,27 @@ export interface IndexedRelationshipResponse {
   nextCursor: string | null;
 }
 
+export interface IndexedCitationContext {
+  citing_work_id: string;
+  cited_work_id: string;
+  provider: string;
+  source_record_id: string | null;
+  context_text: string | null;
+  citation_intent: string | null;
+  influential: boolean | null;
+  source_release: string | null;
+  license_note: string | null;
+  retrieved_at: string;
+}
+
+export interface IndexedCitationContextResponse {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number;
+  contexts: IndexedCitationContext[];
+}
+
 export interface IndexedApiResult<T> {
   data: T;
   requestId: string | null;
@@ -79,4 +100,22 @@ export function fetchIndexedRelationships(
   else if (options.offset !== undefined)
     url.searchParams.set("offset", String(options.offset));
   return requestJson<IndexedRelationshipResponse>(url.toString(), options.signal);
+}
+
+export function fetchIndexedCitationContexts(
+  apiBase: string,
+  workId: string,
+  direction: "references" | "citations",
+  limit: number,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const url = new URL(
+    `/api/v1/works/${encodeURIComponent(workId)}/citation-contexts`,
+    apiBase,
+  );
+  url.searchParams.set("direction", direction);
+  url.searchParams.set("limit", String(limit));
+  url.searchParams.set("offset", String(offset));
+  return requestJson<IndexedCitationContextResponse>(url.toString(), signal);
 }

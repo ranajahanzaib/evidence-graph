@@ -85,6 +85,37 @@ type RelationshipResponse = Pick<
   "source" | "retrievedAt" | "datasetReleaseId" | "total" | "works"
 >;
 
+type CitationContext = {
+  citing_work_id: string;
+  cited_work_id: string;
+  provider: string;
+  source_record_id: string | null;
+  context_text: string | null;
+  citation_intent: string | null;
+  influential: boolean | null;
+  source_release: string | null;
+  license_note: string | null;
+  retrieved_at: string;
+};
+
+type CitationContextResponse = {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number;
+  contexts: CitationContext[];
+};
+type CitationContextState = {
+  workId: string;
+  direction: "references" | "citations";
+  response: CitationContextResponse;
+};
+type CitationContextError = {
+  workId: string;
+  direction: "references" | "citations";
+  message: string;
+};
+
 type ExpansionInfo = {
   total: number;
   nextOffset: number;
@@ -345,6 +376,10 @@ export default function Home() {
     "references" | "citations" | null
   >(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [contextDirection, setContextDirection] = useState<"references" | "citations">("references");
+  const [citationContextState, setCitationContextState] = useState<CitationContextState | null>(null);
+  const [citationContextsError, setCitationContextsError] = useState<CitationContextError | null>(null);
+  const [citationContextsMoreLoading, setCitationContextsMoreLoading] = useState(false);
   const [comparisonIds, setComparisonIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -366,6 +401,12 @@ export default function Home() {
     return [...works.values()];
   }, [expandedWorks, response]);
   const selected = graphWorks.find((work) => work.id === selectedId) ?? null;
+  const citationContextResponse = citationContextState?.workId === selectedId && citationContextState.direction === contextDirection
+    ? citationContextState.response
+    : null;
+  const citationContextsErrorMessage = citationContextsError?.workId === selectedId && citationContextsError.direction === contextDirection
+    ? citationContextsError.message
+    : null;
   const selectedIsSearchResult = Boolean(
     response?.works.some((work) => work.id === selectedId),
   );
@@ -420,6 +461,60 @@ export default function Home() {
         (refIds.has(work.id) || work.referencedWorks.includes(selected.id)),
     );
   }, [response, selected, visibleWorks]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      workId: selectedId,
+      direction: contextDirection,
+      limit: "24",
+      offset: "0",
+    });
+    void fetch(`/api/citation-contexts?${params}`, { signal: controller.signal, cache: "no-store" })
+      .then(async (result) => {
+        const body = await result.json();
+        if (!result.ok) throw new Error(body.error ?? "Citation contexts are unavailable.");
+        return body as CitationContextResponse;
+      })
+      .then((response) => {
+        setCitationContextState({ workId: selectedId, direction: contextDirection, response });
+        setCitationContextsError(null);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setCitationContextsError({ workId: selectedId, direction: contextDirection,
+          message: reason instanceof Error ? reason.message : "Citation contexts are unavailable." });
+      });
+    return () => controller.abort();
+  }, [selectedId, contextDirection]);
+
+  const loadMoreCitationContexts = async () => {
+    if (!selectedId || !citationContextResponse || citationContextsMoreLoading) return;
+    setCitationContextsMoreLoading(true);
+    try {
+      const params = new URLSearchParams({
+        workId: selectedId,
+        direction: contextDirection,
+        limit: "24",
+        offset: String(citationContextResponse.contexts.length),
+      });
+      const result = await fetch(`/api/citation-contexts?${params}`, { cache: "no-store" });
+      const body = await result.json();
+      if (!result.ok) throw new Error(body.error ?? "More citation contexts are unavailable.");
+      const next = body as CitationContextResponse;
+      setCitationContextState((current) => current ? {
+        ...current,
+        response: { ...next, contexts: [...current.response.contexts, ...next.contexts] },
+      } : { workId: selectedId, direction: contextDirection, response: next });
+      setCitationContextsError(null);
+    } catch (reason) {
+      setCitationContextsError({ workId: selectedId, direction: contextDirection,
+        message: reason instanceof Error ? reason.message : "More citation contexts are unavailable." });
+    } finally {
+      setCitationContextsMoreLoading(false);
+    }
+  };
 
   const writeSearchUrl = (searchTerm: string, filters: SearchFilters) => {
     const params = appendSearchFilters(new URLSearchParams(), filters);
@@ -1360,6 +1455,47 @@ export default function Home() {
                         </p>
                       </>
                     )}
+                  </section>
+                  <section className="citation-context-inspector" aria-label="Citation context inspector">
+                    <div className="detail-label">PROVIDER-SUPPLIED CITATION CONTEXTS</div>
+                    <p className="context-explanation">Passages and intent labels are source observations. Intent does not establish agreement or correctness. No displayed passage does not mean the citation is absent.</p>
+                    <div className="expansion-actions" role="group" aria-label="Citation context direction">
+                      {(["references", "citations"] as const).map((direction) => (
+                        <button key={direction} type="button" aria-pressed={contextDirection === direction}
+                          onClick={() => setContextDirection(direction)}>
+                          {direction === "references" ? "Contexts in this work's references" : "Contexts in works citing this one"}
+                        </button>
+                      ))}
+                    </div>
+                    {!citationContextResponse && !citationContextsErrorMessage ? <p role="status">Loading permitted citation contexts…</p> : null}
+                    {citationContextsErrorMessage ? <p className="expansion-error" role="alert">{citationContextsErrorMessage}</p> : null}
+                    {citationContextResponse?.source === "unavailable" ? <p className="profile-empty">Provider-supplied contexts are unavailable for this source. Citation relationships are shown separately.</p> : null}
+                    {citationContextResponse?.source === "EvidenceGraph indexed release" && citationContextResponse.contexts.length === 0 ? <p className="profile-empty">No display-permitted context passages are indexed for this direction. This does not establish that no citation relationships exist.</p> : null}
+                    {citationContextResponse?.contexts.map((context, index) => {
+                      const neighborId = contextDirection === "references" ? context.cited_work_id : context.citing_work_id;
+                      const neighbor = graphWorks.find((work) => work.id === neighborId);
+                      return (
+                        <article className="citation-context-card" key={`${context.provider}:${context.source_release}:${context.citing_work_id}:${context.cited_work_id}:${index}`}>
+                          <p className="context-edge-label">{contextDirection === "references" ? "Citing work" : "Cited work"}: {selected.title}</p>
+                          <p className="context-edge-label">{contextDirection === "references" ? "Cited work" : "Citing work"}: {neighbor ? <button type="button" onClick={() => setSelectedId(neighborId)}>{neighbor.title}</button> : neighborId}</p>
+                          {context.context_text ? <blockquote>{context.context_text}</blockquote> : <p className="profile-empty">The provider supplied citation metadata without a context passage.</p>}
+                          <dl>
+                            <div><dt>Provider</dt><dd>{context.provider}</dd></div>
+                            <div><dt>Intent label</dt><dd>{context.citation_intent ?? "Not supplied"}</dd></div>
+                            <div><dt>Influential indicator</dt><dd>{context.influential === null ? "Not supplied" : context.influential ? "Marked influential by provider" : "Not marked influential by provider"}</dd></div>
+                            <div><dt>Source record</dt><dd>{context.source_record_id ?? "Unavailable"}</dd></div>
+                            <div><dt>Source release</dt><dd>{context.source_release ?? "Unavailable"}</dd></div>
+                            <div><dt>Retrieved</dt><dd>{new Date(context.retrieved_at).toLocaleString()}</dd></div>
+                            <div><dt>Rights note</dt><dd>{context.license_note ?? "Unavailable"}</dd></div>
+                          </dl>
+                        </article>
+                      );
+                    })}
+                    {citationContextResponse?.source === "EvidenceGraph indexed release" && citationContextResponse.contexts.length < citationContextResponse.total ? (
+                      <button type="button" disabled={citationContextsMoreLoading} onClick={() => void loadMoreCitationContexts()}>
+                        {citationContextsMoreLoading ? "Loading…" : `Load more contexts · ${citationContextResponse.contexts.length} of ${citationContextResponse.total}`}
+                      </button>
+                    ) : null}
                   </section>
                   <div className="connected-block">
                     <div className="detail-label">

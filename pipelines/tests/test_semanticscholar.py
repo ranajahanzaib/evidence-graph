@@ -50,6 +50,7 @@ def test_bulk_import_normalizes_relationship_observations(tmp_path):
     )
     relation = json.loads((output / "relationships.jsonl").read_text().splitlines()[0])
     assert manifest["records_normalized"] == 1
+    assert manifest["citation_contexts_display_permitted"] is False
     assert relation["direction"] == "references"
     assert relation["contexts"] == ["fixture context"]
     assert relation["intents"] == ["background"]
@@ -71,10 +72,15 @@ def test_bulk_citation_rows_keep_provider_observations(tmp_path):
     )
     output = tmp_path / "citation-output"
     manifest = import_semanticscholar_jsonl(
-        source, output, source_release="fixture-release", dataset_kind="citations"
+        source,
+        output,
+        source_release="fixture-release",
+        dataset_kind="citations",
+        display_contexts=True,
     )
     relation = json.loads((output / "relationships.jsonl").read_text().splitlines()[0])
     assert manifest["records_received"] == 1
+    assert manifest["citation_contexts_display_permitted"] is True
     assert relation["paper_id"] == "citing-id"
     assert relation["related_paper_id"] == "cited-id"
     assert relation["is_influential"] is True
