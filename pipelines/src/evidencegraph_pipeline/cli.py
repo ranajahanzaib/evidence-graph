@@ -3,6 +3,7 @@ from __future__ import annotations
 # Typer options are intentionally constructed in function defaults for CLI metadata.
 # ruff: noqa: B008
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from evidencegraph_pipeline.identity_resolution import resolve_identity_releases
 from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
 from evidencegraph_pipeline.openalex import ingest_openalex
 from evidencegraph_pipeline.openalex_profile import ingest_openalex_profile
@@ -29,6 +31,37 @@ app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("resolve-identities")
+def resolve_identities(
+    input_dirs: list[Path] = typer.Option(
+        ...,
+        "--input",
+        exists=True,
+        file_okay=False,
+        help="Completed normalized release directory; repeat for each provider.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New identity-resolution artifact directory."
+    ),
+) -> None:
+    try:
+        manifest = resolve_identity_releases(input_dirs, output)
+    except (
+        ValueError,
+        TypeError,
+        FileExistsError,
+        OSError,
+        json.JSONDecodeError,
+    ) as error:
+        console.print(f"[red]Identity resolution failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    report = manifest["quality_report"]
+    console.print(
+        f"Source records: {report['source_records']}; exact links: {report['exact_resolved_pair_links']}; review candidates: {report['review_candidates']}; unresolved: {report['unresolved_records']}"
+    )
+    console.print(f"Identity report: {output / 'manifest.json'}")
 
 
 @app.command("metadata-lookup")

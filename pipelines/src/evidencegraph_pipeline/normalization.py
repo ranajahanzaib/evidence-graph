@@ -12,6 +12,7 @@ class OpenAlexWork(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str
+    ids: dict[str, str | None] | None = None
     doi: str | None = None
     title: str | None = None
     publication_year: int | None = None
@@ -78,11 +79,29 @@ def normalize_work(source: OpenAlexWork) -> dict[str, Any]:
     primary_location = source.primary_location or {}
     venue = (primary_location.get("source") or {}).get("display_name")
     open_access = source.open_access or {}
+    identifiers = {"openalex": source.id, "doi": normalize_doi(source.doi)}
+    for key, value in (source.ids or {}).items():
+        normalized_key = key.strip().lower()
+        normalized_value = value.strip() if isinstance(value, str) else None
+        if normalized_key == "pmid" and normalized_value:
+            identifiers["pmid"] = normalized_value.removeprefix(
+                "https://pubmed.ncbi.nlm.nih.gov/"
+            ).strip("/")
+        elif normalized_key in ("pmcid", "pmc") and normalized_value:
+            identifiers["pmc"] = (
+                normalized_value.removeprefix("https://pmc.ncbi.nlm.nih.gov/articles/")
+                .strip("/")
+                .upper()
+            )
+        elif normalized_key == "arxiv" and normalized_value:
+            identifiers["arxiv"] = normalized_value
+        elif normalized_key in ("mag", "acl", "dblp") and normalized_value:
+            identifiers[normalized_key] = normalized_value
     return {
         "id": canonical_work_id(source.id),
         "source": "OpenAlex",
         "source_id": source.id,
-        "identifiers": {"openalex": source.id, "doi": normalize_doi(source.doi)},
+        "identifiers": identifiers,
         "title": source.title,
         "abstract": recover_abstract(source.abstract_inverted_index),
         "publication_year": source.publication_year,
