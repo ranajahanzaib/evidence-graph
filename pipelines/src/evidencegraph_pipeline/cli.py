@@ -15,13 +15,100 @@ from evidencegraph_pipeline.openalex import ingest_openalex
 from evidencegraph_pipeline.pes2o import ingest_pes2o_v3
 from evidencegraph_pipeline.publishing import (
     publish_openalex_release,
+    publish_semanticscholar_release,
     write_publish_report,
+)
+from evidencegraph_pipeline.semanticscholar import (
+    acquire_semanticscholar,
+    import_semanticscholar_jsonl,
 )
 
 app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("semantic-scholar-search")
+def semantic_scholar_search(
+    query: str = typer.Option(
+        ..., "--query", "-q", help="Semantic Scholar paper search query."
+    ),
+    output: Path = typer.Option(Path("data/raw/semantic-scholar"), "--output", "-o"),
+    max_records: int = typer.Option(100, min=1),
+    per_page: int = typer.Option(100, min=1, max=100),
+    request_delay: float = typer.Option(1.0, min=0, max=60),
+    resume: bool = typer.Option(False),
+) -> None:
+    try:
+        manifest = asyncio.run(
+            acquire_semanticscholar(
+                query=query,
+                output=output,
+                max_records=max_records,
+                per_page=per_page,
+                request_delay=request_delay,
+                resume=resume,
+            )
+        )
+    except (httpx.HTTPError, ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Acquisition failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Semantic Scholar records: {manifest['records_normalized']}; relationship observations: {manifest['relationship_observations']}"
+    )
+    console.print(f"Manifest: {output / 'manifest.json'}")
+
+
+@app.command("semantic-scholar-import-jsonl")
+def semantic_scholar_import_jsonl(
+    source: Path = typer.Option(
+        ...,
+        "--source",
+        exists=True,
+        readable=True,
+        help="Authorized dataset JSONL artifact.",
+    ),
+    source_release: str = typer.Option(
+        ..., "--source-release", help="Immutable dataset release identifier."
+    ),
+    dataset_kind: str = typer.Option(
+        "papers",
+        "--dataset-kind",
+        help="Semantic Scholar dataset artifact kind: papers or citations.",
+    ),
+    output: Path = typer.Option(..., "--output"),
+) -> None:
+    try:
+        manifest = import_semanticscholar_jsonl(
+            source, output, source_release=source_release, dataset_kind=dataset_kind
+        )
+    except (ValueError, TypeError, OSError) as error:
+        console.print(f"[red]Import failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Imported {manifest['records_received']} dataset records and {manifest['relationship_observations']} relationship observations."
+    )
+
+
+@app.command("publish-semantic-scholar")
+def publish_semantic_scholar(input_dir: Path = typer.Option(..., "--input")) -> None:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        console.print(
+            "[red]Publishing failed:[/red] set DATABASE_URL in the environment."
+        )
+        raise typer.Exit(code=1)
+    try:
+        report = publish_semanticscholar_release(input_dir, database_url)
+        report_path = write_publish_report(input_dir, report)
+    except Exception as error:
+        console.print(f"[red]Publishing failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Works upserted: {report['works_upserted']}; citation edges inserted: {report['citation_edges_inserted']}; contexts inserted: {report['contexts_inserted']}"
+    )
+    console.print(f"Quality report: {report_path}")
 
 
 @app.command("openalex-search")

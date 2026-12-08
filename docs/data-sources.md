@@ -8,6 +8,25 @@ Basic one-page search can run without a key, but anonymous API calls share a sma
 
 OpenAlex data is released under CC0 according to [OpenAlex's data description](https://help.openalex.org/data/how-its-built/). `open_access.is_oa` is metadata and does not mean every linked full-text copy is free to redistribute. This project does not download or store paper full text.
 
+## Semantic Scholar Academic Graph
+
+The optional adapter uses Semantic Scholar's Academic Graph API to acquire
+search results and their provider-reported references and citations, including
+contexts, intents, and influential indicators when available. These are
+provider observations; citation intent does not establish agreement or
+correctness. API responses do not include per-record license information, so
+the manifest reports that limitation. API keys are sent in a request header
+and are never written to acquisition files. Public endpoints can be throttled;
+the adapter honors retry delays and supports resumable, bounded searches. The
+paper search endpoint returns at most 1,000 relevance-ranked results.
+
+Semantic Scholar also offers a monthly Academic Graph dataset through a
+separate access flow. The pipeline accepts an authorized JSONL artifact and
+its release identifier; it does not fetch or redistribute gated data. Check
+the provider's current [API documentation](https://api.semanticscholar.org/api-docs/),
+[dataset information](https://webflow.semanticscholar.org/faq/open-data), and
+terms for current access and reuse conditions.
+
 ## peS2o V3
 
 The optional `pes2o-v3` pipeline command reads the observed V3 JSON-lines

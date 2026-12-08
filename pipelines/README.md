@@ -1,6 +1,6 @@
 # Scholarly data pipeline
 
-The pipeline acquires OpenAlex Works API pages and optional peS2o V3 text shards, validates and normalizes provider records, and writes provenance-bearing local artifacts. Completed OpenAlex releases can be published to PostgreSQL. peS2o text remains a separate artifact and is not converted into citation edges.
+The pipeline acquires OpenAlex Works API pages, Semantic Scholar API or authorized dataset records, and optional peS2o V3 text shards. It validates and normalizes provider records into provenance-bearing local artifacts. Completed OpenAlex and Semantic Scholar releases can be published to PostgreSQL. peS2o text remains a separate artifact and is not converted into citation edges.
 
 ## Install
 
@@ -24,6 +24,25 @@ Set `OPENALEX_API_KEY` in the environment for cursor pagination beyond the first
 The complete artifact, resume, and database publication workflow is documented
 in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
 commands currently provided by the pipeline CLI.
+
+## Acquire and publish Semantic Scholar
+
+```bash
+SEMANTIC_SCHOLAR_API_KEY=... uv run --project pipelines evidencegraph-pipeline semantic-scholar-search \
+  --query "retrieval augmented generation" --max-records 100 --output data/raw/semantic-scholar
+uv run --project pipelines evidencegraph-pipeline publish-semantic-scholar \
+  --input data/raw/semantic-scholar
+```
+
+The API key is optional for public endpoints and is sent only in the request
+header. Set `DATABASE_URL` to publish. Use `--resume` with the same query,
+limits, and output directory after an interrupted search. For dataset access
+granted through Semantic Scholar, normalize an authorized JSONL export with
+`semantic-scholar-import-jsonl --source <file> --source-release <release-id>
+--dataset-kind papers|citations --output <directory>`. Papers and citation
+observations can be imported as separate artifacts; publish citation data after
+the corresponding works are indexed. The pipeline does not request access or
+redistribute the gated dataset. See the [Semantic Scholar ingestion guide](../docs/ingestion.md#semantic-scholar-acquisition-and-publication).
 
 ## Acquire a bounded peS2o V3 selection
 

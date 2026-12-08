@@ -290,6 +290,206 @@ def publish_openalex_release(input_dir: Path, database_url: str) -> dict[str, An
         connection.close()
 
 
+def publish_semanticscholar_release(
+    input_dir: Path, database_url: str
+) -> dict[str, Any]:
+    """Publish Semantic Scholar observations using only Semantic Scholar source IDs."""
+    manifest_path = input_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"No acquisition manifest found at {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("source") not in (
+        "Semantic Scholar Academic Graph API",
+        "Semantic Scholar Academic Graph Dataset",
+    ):
+        raise ValueError("The release manifest is not a Semantic Scholar acquisition.")
+    if not manifest.get("complete") or not manifest.get("dataset_release_id"):
+        raise ValueError("Only a completed Semantic Scholar release can be published.")
+    papers = _read_records(input_dir / "normalized-papers.jsonl")
+    relations = _read_records(input_dir / "relationships.jsonl")
+    release_id = manifest["dataset_release_id"]
+    report = {
+        "dataset_release_id": release_id,
+        "source": "Semantic Scholar",
+        "works_upserted": 0,
+        "citation_edges_inserted": 0,
+        "unresolved_references": 0,
+        "contexts_inserted": 0,
+        "limitations": [
+            "Semantic Scholar work IDs remain source scoped; this publisher does not merge them with OpenAlex identities.",
+            "Only provider-reported relationship observations are published.",
+        ],
+    }
+    connection = psycopg.connect(database_url, row_factory=dict_row)
+    try:
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                for work in papers:
+                    identifiers = work.get("identifiers") or {}
+                    cursor.execute(
+                        """
+                        INSERT INTO works (id, title, doi, abstract_text, publication_year, publication_date,
+                          date_precision, venue, authors, provider_cited_by_count, topics, source_coverage, updated_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now())
+                        ON CONFLICT (id) DO UPDATE SET updated_at=now()
+                    """,
+                        (
+                            work["id"],
+                            work.get("title") or "Untitled work",
+                            identifiers.get("doi"),
+                            work.get("abstract"),
+                            work.get("publication_year"),
+                            work.get("publication_date"),
+                            "day"
+                            if work.get("publication_date")
+                            else (
+                                "year" if work.get("publication_year") else "unknown"
+                            ),
+                            work.get("venue"),
+                            Jsonb(work.get("authors") or []),
+                            work.get("provider_cited_by_count"),
+                            Jsonb(work.get("topics") or []),
+                            Jsonb(
+                                {
+                                    "Semantic Scholar": {
+                                        "release": release_id,
+                                        "field_availability": work.get(
+                                            "field_availability", {}
+                                        ),
+                                    }
+                                }
+                            ),
+                        ),
+                    )
+                    for id_type, value in (
+                        ("paper", identifiers.get("semantic_scholar")),
+                        ("doi", identifiers.get("doi")),
+                        ("arxiv", identifiers.get("arxiv")),
+                        ("pmid", identifiers.get("pmid")),
+                    ):
+                        if not value:
+                            continue
+                        cursor.execute(
+                            """
+                          INSERT INTO work_identifiers (work_id,provider,identifier_type,identifier_value,normalized_value,
+                            match_method,resolution_status,source_release)
+                          VALUES (%s,'Semantic Scholar',%s,%s,%s,'provider_claimed_mapping',%s,%s)
+                          ON CONFLICT (work_id,provider,identifier_type,normalized_value) DO UPDATE SET
+                            identifier_value=EXCLUDED.identifier_value, source_release=EXCLUDED.source_release, retrieved_at=now()
+                        """,
+                            (
+                                work["id"],
+                                id_type,
+                                value,
+                                value.lower(),
+                                "resolved" if id_type == "paper" else "candidate",
+                                release_id,
+                            ),
+                        )
+                    report["works_upserted"] += 1
+                rows = cursor.execute("""
+                  SELECT normalized_value, work_id FROM work_identifiers
+                  WHERE provider='Semantic Scholar' AND identifier_type='paper'
+                """).fetchall()
+                ids = {
+                    row["normalized_value"].lower().removeprefix("s2:"): row["work_id"]
+                    for row in rows
+                }
+                for observation in relations:
+                    paper_id, related_id = (
+                        observation.get("paper_id"),
+                        observation.get("related_paper_id"),
+                    )
+                    if observation.get("direction") == "references":
+                        citing, cited, unresolved_owner, external = (
+                            ids.get(paper_id.lower() if paper_id else None),
+                            ids.get(related_id.lower() if related_id else None),
+                            ids.get(paper_id.lower() if paper_id else None),
+                            related_id,
+                        )
+                    else:
+                        citing, cited, unresolved_owner, external = (
+                            ids.get(related_id.lower() if related_id else None),
+                            ids.get(paper_id.lower() if paper_id else None),
+                            ids.get(related_id.lower() if related_id else None),
+                            related_id,
+                        )
+                    if not citing or not cited:
+                        if unresolved_owner and external:
+                            cursor.execute(
+                                """INSERT INTO unresolved_references (citing_work_id,provider,external_identifier,source_release,reason)
+                              VALUES (%s,'Semantic Scholar',%s,%s,'target_not_in_indexed_works') ON CONFLICT DO NOTHING""",
+                                (unresolved_owner, external, release_id),
+                            )
+                            report["unresolved_references"] += cursor.rowcount
+                        continue
+                    if citing == cited:
+                        continue
+                    cursor.execute(
+                        "INSERT INTO citations (citing_work_id,cited_work_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                        (citing, cited),
+                    )
+                    report["citation_edges_inserted"] += cursor.rowcount
+                    cursor.execute(
+                        """INSERT INTO citation_sources (citing_work_id,cited_work_id,provider,source_release,source_record_id,influential)
+                      VALUES (%s,%s,'Semantic Scholar',%s,%s,%s) ON CONFLICT (citing_work_id,cited_work_id,provider,source_release)
+                      DO UPDATE SET influential=EXCLUDED.influential""",
+                        (
+                            citing,
+                            cited,
+                            release_id,
+                            paper_id,
+                            observation.get("is_influential"),
+                        ),
+                    )
+                    contexts = observation.get("contexts") or []
+                    intents = observation.get("intents") or []
+                    for index, context in enumerate(contexts):
+                        cursor.execute(
+                            """INSERT INTO citation_contexts (citing_work_id,cited_work_id,provider,context_text,citation_intent,
+                          influential,source_release,license_note,retrieved_at)
+                          SELECT %s,%s,'Semantic Scholar',%s,%s,%s,%s,%s,%s
+                          WHERE NOT EXISTS (SELECT 1 FROM citation_contexts WHERE
+                            citing_work_id=%s AND cited_work_id=%s AND provider='Semantic Scholar'
+                            AND context_text IS NOT DISTINCT FROM %s AND citation_intent IS NOT DISTINCT FROM %s
+                            AND source_release=%s)""",
+                            (
+                                citing,
+                                cited,
+                                context,
+                                intents[index] if index < len(intents) else None,
+                                observation.get("is_influential"),
+                                release_id,
+                                manifest.get("data_license"),
+                                datetime.fromisoformat(observation["retrieved_at"]),
+                                citing,
+                                cited,
+                                context,
+                                intents[index] if index < len(intents) else None,
+                                release_id,
+                            ),
+                        )
+                        report["contexts_inserted"] += cursor.rowcount
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO dataset_releases (id,source,source_release,retrieved_at,published_at,manifest)
+                  VALUES (%s,'Semantic Scholar',%s,%s,now(),%s) ON CONFLICT (id) DO UPDATE SET
+                  source_release=EXCLUDED.source_release,retrieved_at=EXCLUDED.retrieved_at,published_at=now(),manifest=EXCLUDED.manifest""",
+                    (
+                        release_id,
+                        str(
+                            manifest.get("source_release")
+                            or "API records at retrieval time"
+                        ),
+                        datetime.fromisoformat(manifest["retrieved_at_completed"]),
+                        Jsonb({**manifest, "publish_report": report}),
+                    ),
+                )
+        return report
+    finally:
+        connection.close()
+
+
 def write_publish_report(input_dir: Path, report: dict[str, Any]) -> Path:
     path = input_dir / "publish-report.json"
     temp_path = input_dir / ".publish-report.json.tmp"

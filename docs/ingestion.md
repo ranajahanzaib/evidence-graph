@@ -107,6 +107,52 @@ Use the command's `--help` for the full option list. The source schema and
 version can change; the adapter validates observed V3 fields and records the
 source repository revision and raw shard digest for each acquisition.
 
+## Semantic Scholar acquisition and publication
+
+Semantic Scholar search, references, and citations can be acquired with the
+Academic Graph API. Set `SEMANTIC_SCHOLAR_API_KEY` in the environment when you
+have a key; it is sent in the request header and is never written to the
+artifact. Public access may be throttled, so the adapter honors `Retry-After`,
+retries transient failures, and applies a configurable delay between calls.
+
+```bash
+uv run --project pipelines evidencegraph-pipeline semantic-scholar-search \
+  --query "retrieval augmented generation" --max-records 100 \
+  --output data/raw/semantic-scholar
+uv run --project pipelines evidencegraph-pipeline publish-semantic-scholar \
+  --input data/raw/semantic-scholar
+```
+
+`--resume` continues using the saved search configuration and checkpoint.
+Paper and relationship artifacts retain Semantic Scholar identifiers, field
+availability, retrieval times, citation contexts, intents, and influential
+indicators as provider observations. Work IDs remain source scoped; this
+publisher does not reconcile Semantic Scholar with OpenAlex. The API does not
+provide a per-record license field, which is recorded as unavailable.
+
+Semantic Scholar dataset downloads can require separate access. Given an
+authorized JSONL artifact and its immutable release identifier, normalize it
+without downloading or redistributing the dataset:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline semantic-scholar-import-jsonl \
+  --source /path/to/authorized-export.jsonl --source-release <release-id> --dataset-kind papers \
+  --output data/raw/semantic-scholar-dataset
+uv run --project pipelines evidencegraph-pipeline publish-semantic-scholar \
+  --input data/raw/semantic-scholar-dataset
+```
+
+Publishing is a separate PostgreSQL transaction. It adds source provenance and
+does not use Semantic Scholar claims to replace OpenAlex identifiers or
+provenance. Unresolved referenced papers remain unresolved rather than
+becoming inferred citation edges. Context text and intent are stored only
+when supplied by the provider; intent does not establish agreement or
+correctness.
+
+Use `--dataset-kind citations` for an authorized citation dataset JSONL export.
+Publish citation artifacts after the associated paper works so the publisher
+can resolve their source IDs. Unmatched targets stay unresolved.
+
 Search and one-hop expansion are served by the Rust API after publication. See
 the [API guide](api.md) for route limits and the [data model](data-model.md) for
 record semantics.
