@@ -1445,11 +1445,10 @@ export default function Home() {
                 <button
                   type="button"
                   aria-expanded={showFilters}
-                  aria-label={showFilters ? "Hide result filters" : "Show result filters"}
                   onClick={() => setShowFilters(!showFilters)}
                 >
                   <Filter size={14} />
-                  Filters{hasSearchFilters(searchFilters) ? " · active" : ""}
+                  {showFilters ? "Hide result filters" : "Show result filters"}{hasSearchFilters(searchFilters) ? " · active" : ""}
                 </button>
               </div>
             </div>
