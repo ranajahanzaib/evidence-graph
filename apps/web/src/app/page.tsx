@@ -28,6 +28,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type Sigma from "sigma";
 import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
 import { ResearchCharts, WorkDataTable } from "./research-charts";
+import {
+  createExportArtifact,
+  exportEdges,
+  MAX_EXPORT_EDGES,
+  MAX_EXPORT_WORKS,
+  type ExportWork,
+} from "./export-formats";
 
 type Work = {
   id: string;
@@ -304,6 +311,7 @@ export default function Home() {
   const [openAccessOnly, setOpenAccessOnly] = useState(false);
   const [yearFrom, setYearFrom] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const initialSearch = useRef(
     typeof window === "undefined" ? "" : window.location.search,
@@ -349,6 +357,7 @@ export default function Home() {
       0,
     );
   }, [response, visibleWorks]);
+  const exportEdgeCount = useMemo(() => exportEdges(visibleWorks as ExportWork[]).length, [visibleWorks]);
   const linkedPapers = useMemo(() => {
     if (!selected || !response) return [];
     const refIds = new Set(selected.referencedWorks);
@@ -513,34 +522,171 @@ export default function Home() {
       .finally(() => setLoading(false));
   }, []);
 
-  const exportResults = () => {
-    const records = visibleWorks.length
-      ? visibleWorks
-      : (response?.works ?? []);
-    if (!records.length) return;
-    const fields = ["title", "year", "doi", "authors", "venue", "openalex_id"];
-    const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
-    const rows = records.map((work) =>
-      [
-        work.title,
-        work.year ?? "",
-        work.doi ?? "",
-        work.authors.join("; "),
-        work.venue ?? "",
-        work.id,
-      ]
-        .map((value) => quote(String(value)))
-        .join(","),
-    );
-    const file = new Blob([[fields.join(","), ...rows].join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
+  const exportProvenance = () => ({
+    source: response?.source ?? "Unavailable",
+    query,
+    retrievedAt: response?.retrievedAt ?? null,
+    datasetReleaseId: response?.datasetReleaseId ?? null,
+    graphScope: graphScopeLabel,
+    filters: [
+      openAccessOnly ? "Open access only" : null,
+      yearFrom ? `From year ${yearFrom}` : null,
+    ].filter(Boolean).join("; ") || "No filters",
+    selectedWorkId: selectedId,
+  });
+
+  const downloadExport = (format: string) => {
+    if (!visibleWorks.length) {
+      setExportNotice("No visible publication records are available to export.");
+      return;
+    }
+    if (visibleWorks.length > MAX_EXPORT_WORKS) {
+      setExportNotice(`Export is limited to ${MAX_EXPORT_WORKS} works; this graph has ${visibleWorks.length}. Narrow the graph first.`);
+      return;
+    }
+    const artifact = createExportArtifact(format, visibleWorks as ExportWork[], exportProvenance());
+    if (!artifact) {
+      setExportNotice(format.startsWith("analytics")
+        ? "Analytical exports require an indexed release and a graph within the export limit."
+        : `This export exceeds the ${MAX_EXPORT_EDGES.toLocaleString()} edge or 10 MB size limit.`);
+      return;
+    }
+    const file = new Blob([artifact.content], { type: artifact.mimeType });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "evidencegraph-openalex-search.csv";
+    link.download = artifact.filename;
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExportNotice(`Downloaded ${artifact.filename}.`);
+  };
+
+  const saveTextArtifact = (filename: string, content: string, mimeType: string) => {
+    const file = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const visualProvenance = (generatedAt = new Date().toISOString()) => JSON.stringify({
+    ...exportProvenance(),
+    generatedAt,
+    definitions: {
+      graphScope: "Only visible records and their displayed relationships are represented.",
+      citationDirection: "Citation arrows run from citing work to cited work.",
+      providerCitationCount: "Provider-reported cited-by totals are separate from visible graph edge counts.",
+    },
+    licensing: "Visualization of bibliographic metadata and observed relationships; underlying source licensing terms apply.",
+  }, null, 2);
+
+  const downloadVisualProvenance = (provenance: string) => saveTextArtifact(
+    "evidencegraph-visualization.provenance.json",
+    provenance,
+    "application/json;charset=utf-8",
+  );
+
+  const inlineSvgMarkup = (svg: SVGSVGElement, provenance: string) => {
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const box = svg.getBoundingClientRect();
+    clone.setAttribute("width", String(Math.max(1, Math.round(box.width))));
+    clone.setAttribute("height", String(Math.max(1, Math.round(box.height))));
+    const styleProperties = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "text-anchor", "dominant-baseline"];
+    const originalNodes = [svg, ...Array.from(svg.querySelectorAll("*"))];
+    const cloneNodes = [clone, ...Array.from(clone.querySelectorAll("*"))];
+    originalNodes.forEach((node, index) => {
+      const computed = window.getComputedStyle(node);
+      const inlineStyle = styleProperties.map((property) => `${property}:${computed.getPropertyValue(property)}`).join(";");
+      cloneNodes[index]?.setAttribute("style", inlineStyle);
+    });
+    const metadata = document.createElementNS("http://www.w3.org/2000/svg", "metadata");
+    metadata.setAttribute("id", "evidencegraph-provenance");
+    metadata.textContent = provenance;
+    clone.insertBefore(metadata, clone.firstChild);
+    return new XMLSerializer().serializeToString(clone);
+  };
+
+  const exportVisualization = (format: "svg" | "png") => {
+    const svg = document.querySelector<SVGSVGElement>(".chart-view .chart-canvas svg");
+    const graphCanvas = document.querySelector<HTMLCanvasElement>(".graph-wrap canvas");
+    const filename = `evidencegraph-visualization.${format}`;
+    const provenance = visualProvenance();
+    if (document.querySelector(".text-map-canvas")) {
+      setExportNotice("Image export is unavailable for the text map because its labels are derived from abstract text. Abstracts remain excluded from exports.");
+      return;
+    }
+    if (format === "svg") {
+      if (!svg) {
+        setExportNotice("SVG export is unavailable for this view. Select a chart view that renders a vector graphic.");
+        return;
+      }
+      saveTextArtifact(filename, inlineSvgMarkup(svg, provenance), "image/svg+xml;charset=utf-8");
+      setExportNotice(`Downloaded ${filename}.`);
+      return;
+    }
+    if (svg) {
+      const svgBlob = new Blob([inlineSvgMarkup(svg, provenance)], { type: "image/svg+xml;charset=utf-8" });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      const image = new Image();
+      image.onload = () => {
+        const box = svg.getBoundingClientRect();
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(box.width * 2));
+        canvas.height = Math.max(1, Math.round(box.height * 2));
+        const context = canvas.getContext("2d");
+        if (!context) {
+          URL.revokeObjectURL(svgUrl);
+          setExportNotice("PNG export could not create a canvas for this chart.");
+          return;
+        }
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.scale(2, 2);
+        context.drawImage(image, 0, 0, box.width, box.height);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(svgUrl);
+          if (!blob) {
+            setExportNotice("PNG export could not encode this chart.");
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          downloadVisualProvenance(provenance);
+          setExportNotice(`Downloaded ${filename} and its provenance file.`);
+        }, "image/png");
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(svgUrl);
+        setExportNotice("PNG export could not render this vector chart.");
+      };
+      image.src = svgUrl;
+      return;
+    }
+    if (graphCanvas) {
+      graphCanvas.toBlob((blob) => {
+        if (!blob) {
+          setExportNotice("PNG export is unavailable for this graph canvas.");
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadVisualProvenance(provenance);
+        setExportNotice(`Downloaded ${filename} and its provenance file.`);
+      }, "image/png");
+      return;
+    }
+    setExportNotice("PNG export is unavailable because the current view has no exportable graphic.");
   };
 
   const copyLink = async () => {
@@ -675,15 +821,35 @@ export default function Home() {
               <h1>Follow the evidence.</h1>
               <p>Explore the connections behind scientific knowledge.</p>
             </div>
-            <button
-              className="export-button"
-              aria-label="Export results as CSV"
-              disabled={!response?.works.length}
-              onClick={exportResults}
-            >
-              <FileDown size={15} />
-              Export results
-            </button>
+            <div className="export-control">
+              <details className="export-menu">
+                <summary className="export-button">
+                  <FileDown size={15} /> Export results <ChevronDown size={13} />
+                </summary>
+                <div className="export-menu-content">
+                  <p className="export-scope-note">{visibleWorks.length} visible works · {exportEdgeCount > MAX_EXPORT_EDGES ? `more than ${MAX_EXPORT_EDGES.toLocaleString()}` : exportEdgeCount} in-scope edges</p>
+                  <p className="export-scope-note">Exports include provenance and licensing notes. Abstracts and full text are excluded. Limits: {MAX_EXPORT_WORKS} works, {MAX_EXPORT_EDGES.toLocaleString()} edges, 10 MB.</p>
+                  <h3>Bibliographic</h3>
+                  <button type="button" onClick={() => downloadExport("bibtex")}>BibTeX</button>
+                  <button type="button" onClick={() => downloadExport("ris")}>RIS</button>
+                  <button type="button" onClick={() => downloadExport("csl-json")}>CSL-JSON</button>
+                  <h3>Graph data</h3>
+                  <button type="button" onClick={() => downloadExport("graph-json")}>Graph JSON</button>
+                  <button type="button" onClick={() => downloadExport("graphml")}>GraphML</button>
+                  <button type="button" onClick={() => downloadExport("gexf")}>GEXF</button>
+                  <button type="button" onClick={() => downloadExport("nodes-csv")}>Node CSV</button>
+                  <button type="button" onClick={() => downloadExport("edges-csv")}>Edge CSV</button>
+                  <h3>Analytics and visuals</h3>
+                  <button type="button" disabled={!response?.datasetReleaseId} title={!response?.datasetReleaseId ? "Requires an indexed dataset release" : undefined} onClick={() => downloadExport("analytics-json")}>Analytics JSON</button>
+                  <button type="button" disabled={!response?.datasetReleaseId} title={!response?.datasetReleaseId ? "Requires an indexed dataset release" : undefined} onClick={() => downloadExport("analytics-csv")}>Analytics CSV</button>
+                  <button type="button" disabled title="Parquet output is unavailable in this browser build">Analytics Parquet unavailable</button>
+                  <button type="button" onClick={() => void exportVisualization("svg")}>Current visualization SVG</button>
+                  <button type="button" onClick={() => void exportVisualization("png")}>Current visualization PNG</button>
+                  <p className="export-scope-note">Analytics exports require an indexed release. Parquet output is unavailable in this browser build. Visual export reports when the current view has no compatible graphic.</p>
+                  {exportNotice ? <p className="export-status" role="status">{exportNotice}</p> : null}
+                </div>
+              </details>
+            </div>
           </div>
 
           <section

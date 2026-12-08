@@ -393,6 +393,65 @@ a {
   opacity: 0.5;
   cursor: not-allowed;
 }
+.export-control { position: relative; }
+.export-menu { position: relative; }
+.export-menu > summary { list-style: none; }
+.export-menu > summary::-webkit-details-marker { display: none; }
+.export-menu-content {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  width: min(440px, calc(100vw - 36px));
+  max-height: min(72vh, 620px);
+  overflow: auto;
+  padding: 13px;
+  border: 1px solid #dfe6e0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 34px #1c30221c;
+}
+.export-menu-content h3,
+.export-menu-content p { grid-column: 1 / -1; }
+.export-menu-content h3 {
+  margin: 8px 0 0;
+  color: #35483e;
+  font-size: 13px;
+}
+.export-menu-content p {
+  margin: 0;
+  color: #58695f;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.export-menu-content button {
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #dfe6e0;
+  border-radius: 5px;
+  background: #f7faf7;
+  color: #35483e;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.export-menu-content button:disabled { color: #7c8980; cursor: not-allowed; opacity: .72; }
+.export-status {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #dfe6e0;
+  border-radius: 6px;
+  background: #fff;
+  color: #35483e;
+  box-shadow: 0 6px 20px #1c30221c;
+  font-size: 12px;
+}
 .search-block {
   margin-bottom: 24px;
 }
@@ -3122,6 +3181,20 @@ a {
   border-color: #344239;
   color: #b4c3b9;
 }
+.theme-dark .export-menu-content,
+.theme-dark .export-status {
+  background: #1a231e;
+  border-color: #405147;
+  color: #d1ddd4;
+}
+.theme-dark .export-menu-content h3,
+.theme-dark .export-menu-content p { color: #c0cec4; }
+.theme-dark .export-menu-content button {
+  background: #26352c;
+  border-color: #405147;
+  color: #c8e1ce;
+}
+.theme-dark .export-menu-content button:disabled { color: #93a399; }
 .theme-dark .search-field input {
   color: #e0e8e2;
 }

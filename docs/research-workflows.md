@@ -42,6 +42,19 @@ semantic or hybrid retrieval are not connected.
 | Communities & flows    | Loaded citation edges, topics, and venues      | Weak components are inferred; topic and venue labels remain source assigned. |
 | Compare works          | Two to four returned works and the loaded graph | Source metadata, provider citation totals, observed edges, shared references and loaded shared citers are distinct measures. Semantic similarity is unavailable without embeddings. |
 | Graph metrics          | Indexed release and up to 250 loaded works       | Directed degree, PageRank, betweenness, directed density, degree distribution, local clustering, greedy modularity communities, cross-community edges, and citation age over in-scope observed edges. |
+| Export                 | Currently visible result and graph scope         | Bibliographic metadata, in-scope directed edges, indexed analytics, or the current visualization with provenance. |
+
+Exports include query, source, retrieval time, release, active filters, graph scope,
+selected work, generation time, measure definitions where applicable, and a
+licensing note. Abstracts and full text are excluded. Limits are 250 works,
+10,000 in-scope edges, and 10 MB per data export. Bibliographic formats include
+BibTeX, RIS, and CSL-JSON; graph formats include JSON, GraphML, GEXF, and node
+or edge CSV. Analytics are available as CSV or JSON for indexed releases.
+Parquet export is unavailable and is reported as such. PNG export is available
+for the canvas network and SVG-rendered charts; SVG export is available only
+when the selected visualization is an SVG. The text map is excluded from image
+export because its labels are derived from abstract text. PNG exports include a
+provenance sidecar, and SVG files carry provenance metadata.
 
 Graph metrics are calculated on the client from the loaded indexed graph and
 show the release, scope, and calculation time. Citation age is citing
