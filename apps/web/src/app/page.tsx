@@ -1463,7 +1463,8 @@ export default function Home() {
                   <label>Topic OpenAlex ID<input value={searchFilters.topicId} onChange={(event) => setSearchFilters({ ...searchFilters, topicId: event.target.value })} placeholder="T123…" /></label>
                   <label>Language code<input value={searchFilters.language} onChange={(event) => setSearchFilters({ ...searchFilters, language: event.target.value })} placeholder="en" maxLength={3} /></label>
                   <label>Publication type<input value={searchFilters.publicationType} onChange={(event) => setSearchFilters({ ...searchFilters, publicationType: event.target.value })} placeholder="article" /></label>
-                  <label>Published from<input type="date" value={searchFilters.fromDate} onChange={(event) => setSearchFilters({ ...searchFilters, fromDate: event.target.value })} /></label>
+                  <label>From year<input type="number" min="1600" max={new Date().getFullYear()} value={searchFilters.fromDate ? searchFilters.fromDate.slice(0, 4) : ""} onChange={(event) => setSearchFilters({ ...searchFilters, fromDate: event.target.value ? `${event.target.value}-01-01` : "" })} placeholder="Any" /></label>
+                  <label>Published from date<input type="date" value={searchFilters.fromDate} onChange={(event) => setSearchFilters({ ...searchFilters, fromDate: event.target.value })} /></label>
                   <label>Published through<input type="date" value={searchFilters.toDate} onChange={(event) => setSearchFilters({ ...searchFilters, toDate: event.target.value })} /></label>
                   <label>Minimum citations<input type="number" min="0" max="2000000000" value={searchFilters.minCitations} onChange={(event) => setSearchFilters({ ...searchFilters, minCitations: event.target.value })} placeholder="Any" /></label>
                   <label>Maximum citations<input type="number" min="0" max="2000000000" value={searchFilters.maxCitations} onChange={(event) => setSearchFilters({ ...searchFilters, maxCitations: event.target.value })} placeholder="Any" /></label>
@@ -1476,7 +1477,7 @@ export default function Home() {
                 </div>
                 <p className="filter-availability-note">Embedding and source-coverage filters are not provided by this search source. They are shown as unavailable, not as zero or no coverage.</p>
                 <div className="publication-filter-actions">
-                  <span>{response ? `${pageWorks.length} returned works on this page` : "Filters will be validated before search."}</span>
+                  <span>{response ? `${visibleWorks.length} of ${graphWorks.length} returned works` : "Filters will be validated before search."}</span>
                   <button type="button" className="clear-filters" onClick={() => setSearchFilters({ ...defaultSearchFilters, view: searchFilters.view })}>Clear filters</button>
                   <button type="button" className="apply-filters" disabled={loading} onClick={() => void runSearch(query, 1, { ...searchFilters, page: 1 })}>Apply filters</button>
                 </div>
