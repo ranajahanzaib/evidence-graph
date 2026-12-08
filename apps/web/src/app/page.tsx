@@ -24,10 +24,11 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type Sigma from "sigma";
 import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
 import { ResearchCharts, WorkDataTable } from "./research-charts";
+import { PaperProfile } from "./paper-profile";
 import {
   createExportArtifact,
   exportEdges,
@@ -290,6 +291,23 @@ function GraphCanvas({
 }
 
 export default function Home() {
+  const pathname = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("popstate", onChange);
+      return () => window.removeEventListener("popstate", onChange);
+    },
+    () => window.location.pathname,
+    () => "/",
+  );
+  const profileMatch = pathname.match(/^\/paper\/([^/]+)\/?$/);
+  let profileIdentifier: string | null = null;
+  if (profileMatch) {
+    try {
+      profileIdentifier = decodeURIComponent(profileMatch[1]);
+    } catch {
+      profileIdentifier = profileMatch[1];
+    }
+  }
   const [query, setQuery] = useState("");
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [expandedWorks, setExpandedWorks] = useState<Work[]>([]);
@@ -701,6 +719,8 @@ export default function Home() {
     window.setTimeout(() => setNotice(null), 2600);
   };
 
+  if (profileIdentifier !== null) return <PaperProfile identifier={profileIdentifier} />;
+
   return (
     <main className={`app-shell ${dark ? "theme-dark" : ""}`}>
       <a className="skip-link" href="#workspace-content">
@@ -1063,6 +1083,9 @@ export default function Home() {
                       ? ` +${selected.authors.length - 4}`
                       : ""}
                   </p>
+                  <a className="profile-open-link" href={`/paper/${encodeURIComponent(selected.id)}`}>
+                    Open publication profile
+                  </a>
                   <div className="citation-stat">
                     <div className="citation-stat-icon">
                       <ArrowDownLeft size={16} />
