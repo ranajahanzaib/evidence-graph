@@ -1,5 +1,6 @@
 import {
   fetchIndexedCitationContexts,
+  fetchIndexedObservatory,
   fetchIndexedRelationships,
   fetchIndexedSearch,
 } from "./indexed-api";
@@ -547,6 +548,23 @@ async function relationships(request: Request, env: Env) {
   }
 }
 
+async function observatory(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const releaseId = params.get("releaseId")?.trim() || null;
+  if (releaseId && (releaseId.length > 256 || /[\u0000-\u001f\u007f]/.test(releaseId))) {
+    return error("Release identifier must be at most 256 characters and contain no control characters.", 400);
+  }
+  const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
+  if (!apiBase) return json({ generatedAt: new Date().toISOString(), available: false,
+    reason: "The indexed dataset service is not configured.", releases: [] });
+  try {
+    const result = await fetchIndexedObservatory(apiBase, releaseId, AbortSignal.timeout(12_000));
+    return json(result.data, 200, result.requestId);
+  } catch {
+    return error("Release observatory data is unavailable from the indexed source. Retry later.", 503);
+  }
+}
+
 async function citationContexts(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const workId = params.get("workId")?.trim() ?? "";
@@ -594,6 +612,10 @@ export default {
     if (url.pathname === "/api/relationships") {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return relationships(request, env);
+    }
+    if (url.pathname === "/api/observatory") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return observatory(request, env);
     }
     if (url.pathname === "/api/citation-contexts") {
       if (request.method !== "GET") return error("Method not allowed.", 405);

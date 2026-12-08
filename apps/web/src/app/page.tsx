@@ -926,6 +926,10 @@ export default function Home() {
             <BarChart3 size={17} />
             <span>Research charts</span>
           </a>
+          <a className="nav-item" href="/observatory.html" aria-label="Corpus observatory">
+            <Database size={17} />
+            <span>Corpus observatory</span>
+          </a>
         </nav>
         <div className="side-divider" />
         <div className="sidebar-label">YOUR LIBRARY</div>
