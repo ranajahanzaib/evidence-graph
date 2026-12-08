@@ -329,6 +329,61 @@ struct CitationContextResponse {
     contexts: Vec<CitationContext>,
 }
 
+#[derive(Serialize, Deserialize, FromRow)]
+struct CitationEvidenceSource {
+    provider: String,
+    source_release: String,
+    source_record_id: Option<String>,
+    influential: Option<bool>,
+}
+
+#[derive(Serialize, FromRow)]
+struct CitationEvidenceEdge {
+    citing_work_id: String,
+    cited_work_id: String,
+    evidence: SqlJson<Vec<CitationEvidenceSource>>,
+}
+
+#[derive(Serialize, FromRow)]
+struct UnresolvedCitationReference {
+    provider: String,
+    external_identifier: String,
+    source_release: String,
+    reason: String,
+    discovered_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, FromRow)]
+struct CitationSourceCoverage {
+    release_id: String,
+    source: String,
+    source_release: Option<String>,
+    retrieved_at: chrono::DateTime<chrono::Utc>,
+    citation_edges: i64,
+    unresolved_references: i64,
+    report: SqlJson<serde_json::Value>,
+}
+
+#[derive(Serialize)]
+struct CitationEvidenceResponse {
+    source: &'static str,
+    #[serde(rename = "retrievedAt")]
+    retrieved_at: String,
+    #[serde(rename = "datasetReleaseId")]
+    dataset_release_id: Option<String>,
+    #[serde(rename = "workId")]
+    work_id: String,
+    direction: &'static str,
+    total: i64,
+    edges: Vec<CitationEvidenceEdge>,
+    #[serde(rename = "unresolvedTotal")]
+    unresolved_total: Option<i64>,
+    #[serde(rename = "unresolvedReferences")]
+    unresolved_references: Vec<UnresolvedCitationReference>,
+    #[serde(rename = "sourceCoverage")]
+    source_coverage: Vec<CitationSourceCoverage>,
+}
+
 #[derive(Deserialize)]
 struct ObservatoryParams {
     release_id: Option<String>,
@@ -1003,6 +1058,191 @@ async fn citation_contexts(
     .into_response()
 }
 
+async fn citation_evidence(
+    State(state): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    params: Result<Query<RelationshipParams>, QueryRejection>,
+) -> Response {
+    let Path(work_id) = match path {
+        Ok(path) => path,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Work identifier is malformed."),
+    };
+    let Query(params) = match params {
+        Ok(params) => params,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Query parameters are malformed."),
+    };
+    let work_id = match validate_work_id(work_id) {
+        Ok(id) => id,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, message),
+    };
+    if params.cursor.is_some() {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "Citation evidence uses offset pagination; cursor is not supported.",
+        );
+    }
+    let (direction, limit, offset, _) = match validate_relationship_params(params) {
+        Ok(values) => values,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, message),
+    };
+    let Some(pool) = state.pool else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Citation evidence is unavailable until an indexed dataset release is loaded.",
+        );
+    };
+    let resolved_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM works WHERE id = $1 UNION ALL SELECT work_id FROM work_identifiers WHERE identifier_value = $1 ORDER BY 1 LIMIT 1",
+    )
+    .bind(&work_id)
+    .fetch_optional(&pool)
+    .await;
+    let resolved_id = match resolved_id {
+        Ok(Some(id)) => id,
+        Ok(None) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "The selected work is not present in the indexed corpus.",
+            );
+        }
+        Err(_) => {
+            error!("citation evidence work lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation evidence could not be loaded.",
+            );
+        }
+    };
+    let direction_name = match direction {
+        RelationshipDirection::References => "references",
+        RelationshipDirection::Citations => "citations",
+    };
+    let total = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM citations WHERE ($2 = 'references' AND citing_work_id = $1) OR ($2 = 'citations' AND cited_work_id = $1)",
+    )
+    .bind(&resolved_id)
+    .bind(direction_name)
+    .fetch_one(&pool)
+    .await;
+    let total = match total {
+        Ok(total) => total,
+        Err(_) => {
+            error!("citation evidence edge count failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation evidence could not be loaded.",
+            );
+        }
+    };
+    let edges = sqlx::query_as::<_, CitationEvidenceEdge>(r#"
+        SELECT c.citing_work_id, c.cited_work_id,
+          COALESCE(jsonb_agg(jsonb_build_object('provider', cs.provider, 'source_release', cs.source_release,
+            'source_record_id', cs.source_record_id, 'influential', cs.influential)
+            ORDER BY cs.provider, cs.source_release) FILTER (WHERE cs.provider IS NOT NULL), '[]'::jsonb) AS evidence
+        FROM citations c LEFT JOIN citation_sources cs
+          ON cs.citing_work_id=c.citing_work_id AND cs.cited_work_id=c.cited_work_id
+        WHERE ($1='references' AND c.citing_work_id=$2) OR ($1='citations' AND c.cited_work_id=$2)
+        GROUP BY c.citing_work_id,c.cited_work_id
+        ORDER BY c.citing_work_id,c.cited_work_id LIMIT $3 OFFSET $4
+    "#)
+    .bind(direction_name)
+    .bind(&resolved_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&pool)
+    .await;
+    let edges = match edges {
+        Ok(edges) => edges,
+        Err(_) => {
+            error!("citation evidence edge lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation evidence could not be loaded.",
+            );
+        }
+    };
+    let unresolved_total = if direction == RelationshipDirection::References {
+        match sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM unresolved_references WHERE citing_work_id=$1",
+        )
+        .bind(&resolved_id)
+        .fetch_one(&pool)
+        .await
+        {
+            Ok(total) => Some(total),
+            Err(_) => {
+                error!("unresolved citation reference count failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Citation evidence could not be loaded.",
+                );
+            }
+        }
+    } else {
+        None
+    };
+    let unresolved_references = if direction == RelationshipDirection::References {
+        sqlx::query_as::<_, UnresolvedCitationReference>("SELECT provider, external_identifier, source_release, reason, discovered_at FROM unresolved_references WHERE citing_work_id=$1 ORDER BY provider, source_release, external_identifier LIMIT $2 OFFSET $3")
+            .bind(&resolved_id).bind(limit).bind(offset).fetch_all(&pool).await
+    } else {
+        Ok(Vec::new())
+    };
+    let unresolved_references = match unresolved_references {
+        Ok(rows) => rows,
+        Err(_) => {
+            error!("unresolved citation references lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation evidence could not be loaded.",
+            );
+        }
+    };
+    let source_coverage = sqlx::query_as::<_, CitationSourceCoverage>(r#"
+        SELECT d.id AS release_id, d.source, d.source_release, d.retrieved_at,
+          COALESCE(cs.citation_edges,0)::bigint AS citation_edges,
+          COALESCE(ur.unresolved_references,0)::bigint AS unresolved_references,
+          jsonb_build_object(
+            'referencesSeen', d.manifest #> '{publish_report,references_seen}',
+            'duplicateReferencesInSource', d.manifest #> '{publish_report,duplicate_references_in_source}',
+            'canonicalEdgesAlreadyPresent', d.manifest #> '{publish_report,citation_edges_already_present}',
+            'selfReferencesSkipped', d.manifest #> '{publish_report,self_references_skipped}',
+            'chronologyAnomaliesPreserved', d.manifest #> '{publish_report,chronology_anomalies_preserved}',
+            'recordsQuarantined', d.manifest #> '{records_quarantined}') AS report
+        FROM dataset_releases d
+        LEFT JOIN (SELECT provider, source_release, count(*) AS citation_edges FROM citation_sources GROUP BY provider, source_release) cs
+          ON cs.provider=d.source AND cs.source_release=d.id
+        LEFT JOIN (SELECT provider, source_release, count(*) AS unresolved_references FROM unresolved_references GROUP BY provider, source_release) ur
+          ON ur.provider=d.source AND ur.source_release=d.id
+        WHERE d.published_at IS NOT NULL
+        ORDER BY d.published_at DESC, d.source, d.id
+    "#).fetch_all(&pool).await;
+    let source_coverage = match source_coverage {
+        Ok(rows) => rows,
+        Err(_) => {
+            error!("citation source coverage lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation source coverage could not be loaded.",
+            );
+        }
+    };
+    Json(CitationEvidenceResponse {
+        source: "EvidenceGraph indexed corpus",
+        retrieved_at: chrono::Utc::now().to_rfc3339(),
+        // The response combines source releases; individual release scopes are
+        // reported in source_coverage and on each evidence record.
+        dataset_release_id: None,
+        work_id: resolved_id,
+        direction: direction_name,
+        total,
+        edges,
+        unresolved_total,
+        unresolved_references,
+        source_coverage,
+    })
+    .into_response()
+}
+
 async fn observatory(
     State(state): State<AppState>,
     params: Result<Query<ObservatoryParams>, QueryRejection>,
@@ -1267,6 +1507,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/v1/works/{work_id}/citation-contexts",
             get(citation_contexts),
         )
+        .route(
+            "/api/v1/works/{work_id}/citation-evidence",
+            get(citation_evidence),
+        )
         .route("/api/v1/observatory", get(observatory))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -1493,6 +1737,7 @@ mod tests {
             "/api/v1/search",
             "/api/v1/works/{work_id}/relationships",
             "/api/v1/works/{work_id}/citation-contexts",
+            "/api/v1/works/{work_id}/citation-evidence",
             "/api/v1/observatory",
         ] {
             assert!(
@@ -1512,5 +1757,10 @@ mod tests {
                 .is_some()
         );
         assert!(contract["paths"]["/api/v1/search"]["get"]["responses"]["200"]["headers"]["X-Request-Id"].is_object());
+        assert!(
+            contract["components"]["schemas"]["CitationEvidenceResponse"]["properties"]
+                .get("sourceCoverage")
+                .is_some()
+        );
     }
 }

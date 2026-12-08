@@ -16,10 +16,7 @@ provider reference records. A text-map similarity, shared topic, author, venue,
 or citation count never creates an edge. Missing edges describe the loaded or
 indexed scope; they do not establish that a citation does not exist.
 
-Cross-provider identity resolution, version linking, citation contexts, and
-citation intent are unavailable. Although the database schema has a
-`citation_contexts` table, no current source adapter populates it. See the
-[data model](data-model.md) and [methodology](methodology.md).
+Cross-provider identity resolution and version linking remain unavailable. Semantic Scholar acquisition can store provider-supplied citation contexts, but the web API returns passages only when release permissions allow display. Use the citation-evidence API to inspect per-edge provider provenance and unresolved reference IDs. See the [data model](data-model.md), [API reference](api.md), and [methodology](methodology.md).
 
 ## Search and visualizations
 

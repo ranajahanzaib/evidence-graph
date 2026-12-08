@@ -143,3 +143,46 @@ export function fetchIndexedObservatory(apiBase: string, releaseId: string | nul
   if (releaseId) url.searchParams.set("release_id", releaseId);
   return requestJson<IndexedObservatoryResponse>(url.toString(), signal);
 }
+
+export interface IndexedCitationEvidenceResponse {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  workId: string;
+  direction: "references" | "citations";
+  total: number | null;
+  edges: Array<{
+    citing_work_id: string;
+    cited_work_id: string;
+    evidence: Array<{ provider: string; source_release: string; source_record_id: string | null; influential: boolean | null }>;
+  }>;
+  unresolvedTotal: number | null;
+  unresolvedReferences: Array<{ provider: string; external_identifier: string; source_release: string; reason: string; discovered_at: string }>;
+  sourceCoverage: Array<{
+    release_id: string;
+    source: string;
+    source_release: string | null;
+    retrieved_at: string;
+    citation_edges: number;
+    unresolved_references: number;
+    report: Record<string, number | null>;
+  }>;
+}
+
+export function fetchIndexedCitationEvidence(
+  apiBase: string,
+  workId: string,
+  direction: "references" | "citations",
+  limit: number,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const url = new URL(
+    `/api/v1/works/${encodeURIComponent(workId)}/citation-evidence`,
+    apiBase,
+  );
+  url.searchParams.set("direction", direction);
+  url.searchParams.set("limit", String(limit));
+  url.searchParams.set("offset", String(offset));
+  return requestJson<IndexedCitationEvidenceResponse>(url.toString(), signal);
+}
