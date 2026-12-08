@@ -19,8 +19,9 @@ interface OpenAlexWork {
   cited_by_count: number | null;
   authorships?: Array<{
     author?: { id?: string | null; display_name?: string | null };
+    institutions?: Array<{ id?: string | null; display_name?: string | null }>;
   }>;
-  topics?: Array<{ display_name?: string | null }>;
+  topics?: Array<{ id?: string | null; display_name?: string | null }>;
   primary_location?: {
     source?: { display_name?: string | null } | null;
   } | null;
@@ -80,9 +81,21 @@ function mapWork(work: OpenAlexWork) {
         ? [{ id: item.author.id ?? null, name: item.author.display_name }]
         : [],
     ),
+    institutionEntities: (work.authorships ?? []).flatMap((item) =>
+      (item.institutions ?? []).flatMap((institution) =>
+        institution.id && institution.display_name
+          ? [{ id: institution.id, name: institution.display_name }]
+          : [],
+      ),
+    ),
     topics: (work.topics ?? [])
       .map((topic) => topic.display_name)
       .filter((name): name is string => Boolean(name)),
+    topicEntities: (work.topics ?? []).flatMap((topic) =>
+      topic.id && topic.display_name
+        ? [{ id: topic.id, name: topic.display_name }]
+        : [],
+    ),
     venue: work.primary_location?.source?.display_name ?? null,
     openAccess: work.open_access?.is_oa ?? null,
     retracted: work.is_retracted ?? null,
@@ -225,6 +238,97 @@ async function publication(request: Request, env: Env) {
   }
 }
 
+type EntityKind = "author" | "institution" | "topic";
+
+function entityId(value: string, kind: EntityKind) {
+  const prefix = kind === "author" ? "A" : kind === "institution" ? "I" : "T";
+  const match = value.match(new RegExp(`^(?:https://openalex\\.org/)?${prefix}(\\d+)/?$`, "i"));
+  return match ? `${prefix}${match[1]}` : null;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function displayName(value: unknown) {
+  const item = record(value);
+  return typeof item.display_name === "string" ? item.display_name : null;
+}
+
+async function entityProfile(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const kind = params.get("type") as EntityKind | null;
+  const rawId = params.get("id")?.trim() ?? "";
+  if (!kind || !["author", "institution", "topic"].includes(kind))
+    return error("Entity type must be author, institution, or topic.", 400);
+  const id = entityId(rawId, kind);
+  if (!id || rawId.length > 256)
+    return error(`Provide a valid OpenAlex ${kind} identifier.`, 400);
+  const plural = kind === "author" ? "authors" : kind === "institution" ? "institutions" : "topics";
+  const workFilter = kind === "author"
+    ? `authorships.author.id:${id}`
+    : kind === "institution"
+      ? `authorships.institutions.id:${id}`
+      : `topics.id:${id}`;
+  try {
+    const entityResponse = await fetchOpenAlex(openAlexUrl(`/${plural}/${id}`, env, {}));
+    if (entityResponse.status === 404) return error(`No resolved ${kind} was found for this identifier.`, 404);
+    if (entityResponse.status === 429) return error(openAlexRateLimitMessage(), 429);
+    if (!entityResponse.ok) return error(`OpenAlex could not load this ${kind} profile (HTTP ${entityResponse.status}).`, 502);
+    const sourceEntity = record(await entityResponse.json());
+    const select = "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works";
+    const worksResponse = await fetchOpenAlex(openAlexUrl("/works", env, {
+      filter: workFilter,
+      per_page: "24",
+      page: "1",
+      select,
+    }));
+    if (worksResponse.status === 429) return error(openAlexRateLimitMessage(), 429);
+    if (!worksResponse.ok) return error(`OpenAlex could not load works for this ${kind} (HTTP ${worksResponse.status}).`, 502);
+    const worksPayload = await worksResponse.json() as { meta?: { count?: number }; results?: OpenAlexWork[] };
+    const institutionRecords = kind === "author"
+      ? sourceEntity.last_known_institutions
+      : sourceEntity.associated_institutions;
+    const institutions = Array.isArray(institutionRecords)
+      ? institutionRecords.map(record).flatMap((item) => item.id && item.display_name ? [{ id: item.id, name: item.display_name }] : [])
+      : [];
+    const classNames = [sourceEntity.domain, sourceEntity.field, sourceEntity.subfield]
+      .map(displayName)
+      .filter((name): name is string => Boolean(name));
+    return json({
+      source: "OpenAlex",
+      retrievedAt: new Date().toISOString(),
+      datasetReleaseId: null,
+      entity: {
+        id: sourceEntity.id,
+        name: sourceEntity.display_name,
+        kind,
+        orcid: sourceEntity.orcid ?? null,
+        ror: sourceEntity.ror ?? null,
+        countryCode: sourceEntity.country_code ?? null,
+        institutionType: sourceEntity.type ?? null,
+        worksCount: typeof sourceEntity.works_count === "number" ? sourceEntity.works_count : null,
+        citedByCount: typeof sourceEntity.cited_by_count === "number" ? sourceEntity.cited_by_count : null,
+        updatedAt: sourceEntity.updated_date ?? null,
+        description: sourceEntity.description ?? null,
+        classifications: classNames,
+        lastKnownInstitutions: institutions,
+        relatedTopics: Array.isArray(kind === "topic" ? sourceEntity.related_topics : sourceEntity.topics)
+          ? (kind === "topic" ? sourceEntity.related_topics as unknown[] : sourceEntity.topics as unknown[]).map(record).flatMap((item) => item.id && item.display_name ? [{ id: item.id, name: item.display_name }] : [])
+          : [],
+        country: record(sourceEntity.geo).country ?? null,
+        city: record(sourceEntity.geo).city ?? null,
+      },
+      totalWorks: worksPayload.meta?.count ?? null,
+      works: (worksPayload.results ?? []).map(mapWork),
+    });
+  } catch {
+    return error(`OpenAlex is unavailable right now. Please retry this ${kind} profile.`, 502);
+  }
+}
+
 async function relationships(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const rawWorkId = params.get("workId")?.trim() ?? "";
@@ -362,12 +466,19 @@ export default {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return publication(request, env);
     }
+    if (url.pathname === "/api/entity") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return entityProfile(request, env);
+    }
     if (url.pathname === "/api/relationships") {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return relationships(request, env);
     }
     if (url.pathname.startsWith("/api/")) return error("Not found.", 404);
     if (request.method === "GET" && /^\/paper\/[^/]+\/?$/.test(url.pathname)) {
+      return env.ASSETS.fetch(new Request(new URL("/", url), request));
+    }
+    if (request.method === "GET" && /^\/(author|institution|topic)\/[^/]+\/?$/.test(url.pathname)) {
       return env.ASSETS.fetch(new Request(new URL("/", url), request));
     }
     return env.ASSETS.fetch(request);

@@ -29,6 +29,7 @@ import type Sigma from "sigma";
 import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
 import { ResearchCharts, WorkDataTable } from "./research-charts";
 import { PaperProfile } from "./paper-profile";
+import { EntityProfile } from "./entity-profile";
 import {
   createExportArtifact,
   exportEdges,
@@ -47,7 +48,9 @@ type Work = {
   providerCitedByCount: number | null;
   authors: string[];
   authorEntities?: Array<{ id: string | null; name: string }>;
+  institutionEntities?: Array<{ id: string; name: string }>;
   topics?: string[];
+  topicEntities?: Array<{ id: string; name: string }>;
   venue: string | null;
   openAccess: boolean | null;
   retracted: boolean | null;
@@ -300,12 +303,21 @@ export default function Home() {
     () => "/",
   );
   const profileMatch = pathname.match(/^\/paper\/([^/]+)\/?$/);
+  const entityMatch = pathname.match(/^\/(author|institution|topic)\/([^/]+)\/?$/);
   let profileIdentifier: string | null = null;
   if (profileMatch) {
     try {
       profileIdentifier = decodeURIComponent(profileMatch[1]);
     } catch {
       profileIdentifier = profileMatch[1];
+    }
+  }
+  let entityIdentifier: string | null = null;
+  if (entityMatch) {
+    try {
+      entityIdentifier = decodeURIComponent(entityMatch[2]);
+    } catch {
+      entityIdentifier = entityMatch[2];
     }
   }
   const [query, setQuery] = useState("");
@@ -720,6 +732,9 @@ export default function Home() {
   };
 
   if (profileIdentifier !== null) return <PaperProfile identifier={profileIdentifier} />;
+  if (entityIdentifier !== null && entityMatch) {
+    return <EntityProfile kind={entityMatch[1] as "author" | "institution" | "topic"} identifier={entityIdentifier} />;
+  }
 
   return (
     <main className={`app-shell ${dark ? "theme-dark" : ""}`}>
@@ -1078,11 +1093,34 @@ export default function Home() {
                     ) : null}
                   </div>
                   <p className="work-authors">
-                    {selected.authors.slice(0, 4).join(", ")}
+                    {selected.authorEntities?.length
+                      ? selected.authorEntities.slice(0, 4).map((author, index) => (
+                          <span key={`${author.id ?? author.name}-${index}`}>
+                            {index > 0 ? ", " : ""}
+                            {author.id ? (
+                              <a href={`/author/${encodeURIComponent(author.id)}`}>{author.name}</a>
+                            ) : author.name}
+                          </span>
+                        ))
+                      : selected.authors.slice(0, 4).join(", ")}
                     {selected.authors.length > 4
                       ? ` +${selected.authors.length - 4}`
                       : ""}
                   </p>
+                  {selected.topicEntities?.length ? (
+                    <div className="entity-chip-list" aria-label="Topic profiles">
+                      {selected.topicEntities.map((topic) => (
+                        <a key={topic.id} href={`/topic/${encodeURIComponent(topic.id)}`}>{topic.name}</a>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selected.institutionEntities?.length ? (
+                    <div className="entity-chip-list" aria-label="Institution profiles">
+                      {selected.institutionEntities.map((institution) => (
+                        <a key={institution.id} href={`/institution/${encodeURIComponent(institution.id)}`}>{institution.name}</a>
+                      ))}
+                    </div>
+                  ) : null}
                   <a className="profile-open-link" href={`/paper/${encodeURIComponent(selected.id)}`}>
                     Open publication profile
                   </a>
