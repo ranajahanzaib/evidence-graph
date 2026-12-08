@@ -27,6 +27,9 @@ interface OpenAlexWork {
   } | null;
   open_access?: { is_oa?: boolean | null } | null;
   is_retracted?: boolean | null;
+  language?: string | null;
+  has_abstract?: boolean | null;
+  has_fulltext?: boolean | null;
   referenced_works?: string[];
   abstract_inverted_index?: Record<string, number[]> | null;
 }
@@ -99,6 +102,9 @@ function mapWork(work: OpenAlexWork) {
     venue: work.primary_location?.source?.display_name ?? null,
     openAccess: work.open_access?.is_oa ?? null,
     retracted: work.is_retracted ?? null,
+    language: work.language ?? null,
+    hasAbstract: work.has_abstract ?? null,
+    hasFullText: work.has_fulltext ?? null,
     referencedWorks: work.referenced_works ?? [],
     abstract: recoverAbstract(work.abstract_inverted_index),
   };
@@ -128,24 +134,84 @@ async function fetchOpenAlex(url: URL) {
   });
 }
 
+const doiPattern = /^10\.\d{4,9}\/[^\s?#,|]+$/i;
+const entityPatterns = {
+  author: /^(?:https:\/\/openalex\.org\/)?A\d+$/i,
+  venue: /^(?:https:\/\/openalex\.org\/)?S\d+$/i,
+  institution: /^(?:https:\/\/openalex\.org\/)?I\d+$/i,
+  topic: /^(?:https:\/\/openalex\.org\/)?T\d+$/i,
+};
+
+function dateValue(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+function normalizeOpenAlexId(value: string) {
+  return value.replace(/^https:\/\/openalex\.org\//i, "").toUpperCase();
+}
+
 async function search(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const query = params.get("q")?.trim() ?? "";
+  const identifier = (params.get("doi") ?? "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
   const limit = Number(params.get("limit") ?? 24);
+  const page = Number(params.get("page") ?? 1);
+  const fromDate = params.get("from") ?? "";
+  const toDate = params.get("to") ?? "";
+  const minCitations = params.get("cited_min") ?? "";
+  const maxCitations = params.get("cited_max") ?? "";
+  const sort = params.get("sort") ?? "relevance";
+  const direction = params.get("direction") ?? "desc";
+  const idFilters = ["author", "venue", "institution", "topic"] as const;
+  const invalidId = idFilters.some((key) => {
+    const value = params.get(key)?.trim() ?? "";
+    return value.length > 256 || (value !== "" && !entityPatterns[key].test(value));
+  });
+  const language = params.get("language") ?? "";
+  const publicationType = params.get("type") ?? "";
+  const triStateKeys = ["open_access", "abstract", "full_text", "retracted"] as const;
+  const invalidTriState = triStateKeys.some((key) => {
+    const value = params.get(key);
+    return value !== null && value !== "true" && value !== "false" && value !== "any";
+  });
+  const validCitations = (value: string) => value === "" || (/^\d{1,10}$/.test(value) && Number(value) <= 2_000_000_000);
+  const hasFilters = Boolean(identifier || idFilters.some((key) => params.has(key)) || language || publicationType || fromDate || toDate || minCitations || maxCitations || triStateKeys.some((key) => {
+    const value = params.get(key);
+    return value !== null && value !== "" && value !== "any";
+  }));
   if (
-    query.length < 2 ||
+    (query.length < 2 && !identifier) ||
     query.length > 240 ||
+    identifier.length > 256 ||
+    (identifier !== "" && !doiPattern.test(identifier)) ||
+    invalidId ||
+    (language !== "" && !/^[a-z]{2,3}$/i.test(language)) ||
+    (publicationType !== "" && !/^[a-z][a-z0-9_-]{1,39}$/i.test(publicationType)) ||
+    (fromDate !== "" && !dateValue(fromDate)) ||
+    (toDate !== "" && !dateValue(toDate)) ||
+    (fromDate !== "" && toDate !== "" && fromDate > toDate) ||
+    !validCitations(minCitations) ||
+    !validCitations(maxCitations) ||
+    (minCitations !== "" && maxCitations !== "" && Number(minCitations) > Number(maxCitations)) ||
+    invalidTriState ||
     !Number.isInteger(limit) ||
     limit < 1 ||
-    limit > 50
+    limit > 50 ||
+    !Number.isInteger(page) ||
+    page < 1 ||
+    page > 200 ||
+    !["relevance", "date", "citations", "title"].includes(sort) ||
+    !["asc", "desc"].includes(direction)
   ) {
     return error(
-      "Enter a search of 2–240 characters and use a result limit from 1 to 50.",
+      "Search text must be 2–240 characters unless a DOI is supplied. Filters, dates, citation ranges, sort direction, page, and result limit must use supported bounded values.",
       400,
     );
   }
   const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
-  if (apiBase) {
+  if (apiBase && !hasFilters && page === 1 && (sort === "relevance" || sort === "title") && direction === "desc") {
     try {
       const indexed = await fetchIndexedSearch(
         apiBase,
@@ -159,13 +225,36 @@ async function search(request: Request, env: Env) {
     }
   }
   try {
+    const filters: string[] = [];
+    if (identifier) filters.push(`doi:${identifier.toLowerCase()}`);
+    for (const key of idFilters) {
+      const value = params.get(key)?.trim();
+      if (value) {
+        const field = key === "author" ? "authorships.author.id" : key === "institution" ? "authorships.institutions.id" : key === "venue" ? "primary_location.source.id" : "topics.id";
+        filters.push(`${field}:${normalizeOpenAlexId(value)}`);
+      }
+    }
+    if (language) filters.push(`language:${language.toLowerCase()}`);
+    if (publicationType) filters.push(`type:${publicationType.toLowerCase()}`);
+    if (fromDate) filters.push(`from_publication_date:${fromDate}`);
+    if (toDate) filters.push(`to_publication_date:${toDate}`);
+    if (minCitations && Number(minCitations) > 0) filters.push(`cited_by_count:>${Number(minCitations) - 1}`);
+    if (maxCitations) filters.push(`cited_by_count:<${Number(maxCitations) + 1}`);
+    for (const [key, field] of [["open_access", "open_access.is_oa"], ["abstract", "has_abstract"], ["full_text", "has_fulltext"], ["retracted", "is_retracted"]] as const) {
+      const value = params.get(key);
+      if (value === "true" || value === "false") filters.push(`${field}:${value}`);
+    }
+    const values: Record<string, string> = {
+      per_page: String(limit),
+      page: String(page),
+      select: "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index,language,has_abstract,has_fulltext",
+    };
+    if (filters.length) values.filter = filters.join(",");
+    if (!identifier && query) values.search = query;
+    if (sort === "date") values.sort = `publication_date:${direction}`;
+    if (sort === "citations") values.sort = `cited_by_count:${direction}`;
     const response = await fetchOpenAlex(
-      openAlexUrl("/works", env, {
-        search: query,
-        per_page: String(limit),
-        select:
-          "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index",
-      }),
+      openAlexUrl("/works", env, values),
     );
     if (response.status === 429)
       return error(openAlexRateLimitMessage(), 429);
@@ -183,6 +272,8 @@ async function search(request: Request, env: Env) {
       retrievedAt: new Date().toISOString(),
       datasetReleaseId: null,
       total: payload.meta?.count ?? null,
+      page,
+      perPage: limit,
       works: (payload.results ?? []).map(mapWork),
     });
   } catch {
