@@ -114,6 +114,11 @@ Academic Graph API. Set `SEMANTIC_SCHOLAR_API_KEY` in the environment when you
 have a key; it is sent in the request header and is never written to the
 artifact. Public access may be throttled, so the adapter honors `Retry-After`,
 retries transient failures, and applies a configurable delay between calls.
+Citation passages are stored with a display permission flag that defaults to
+false. Use `--permit-context-display` only after confirming that the applicable
+provider and source terms permit showing those passages to application users.
+The API and interface omit passages unless that flag was recorded at
+acquisition or import time.
 
 ```bash
 uv run --project pipelines evidencegraph-pipeline semantic-scholar-search \

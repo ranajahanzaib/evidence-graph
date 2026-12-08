@@ -31,7 +31,35 @@ test("co-citation and bibliographic coupling use separate source evidence", () =
   expect(couplingPair?.cosine).toBeCloseTo(1 / Math.sqrt(2));
 });
 
-async function loadWorkspace(page: Page) {
+type CitationContextFixture = {
+  source: string;
+  retrievedAt: string;
+  datasetReleaseId: string | null;
+  total: number;
+  contexts: Array<{
+    citing_work_id: string;
+    cited_work_id: string;
+    provider: string;
+    source_record_id: string | null;
+    context_text: string | null;
+    citation_intent: string | null;
+    influential: boolean | null;
+    source_release: string | null;
+    license_note: string | null;
+    retrieved_at: string;
+  }>;
+};
+
+async function loadWorkspace(
+  page: Page,
+  citationContextResponse: CitationContextFixture = {
+    source: "unavailable",
+    retrievedAt: new Date(0).toISOString(),
+    datasetReleaseId: null,
+    total: 0,
+    contexts: [],
+  },
+) {
   await page.route("**/api/search**", async (route) =>
     route.fulfill({
       status: 200,
@@ -43,6 +71,13 @@ async function loadWorkspace(page: Page) {
         total: works.length,
         works,
       }),
+    }),
+  );
+  await page.route("**/api/citation-contexts**", async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(citationContextResponse),
     }),
   );
   await page.goto("/");
@@ -59,6 +94,32 @@ async function loadWorkspace(page: Page) {
     }),
   ).toBeVisible();
 }
+
+test("citation context inspector renders provider text as inert text with provenance", async ({ page }) => {
+  const hostileText = '<img src=x onerror="alert(1)"> source passage';
+  await loadWorkspace(page, {
+    source: "EvidenceGraph indexed release",
+    retrievedAt: "2026-01-01T00:00:00Z",
+    datasetReleaseId: "fixture-release",
+    total: 1,
+    contexts: [{
+      citing_work_id: works[0].id,
+      cited_work_id: works[1].id,
+      provider: "Fixture Provider",
+      source_record_id: "fixture-record",
+      context_text: hostileText,
+      citation_intent: "background",
+      influential: false,
+      source_release: "fixture-release",
+      license_note: "Fixture permission",
+      retrieved_at: "2026-01-01T00:00:00Z",
+    }],
+  });
+  await expect(page.getByText(hostileText, { exact: true })).toBeVisible();
+  await expect(page.locator(".citation-context-card img")).toHaveCount(0);
+  await expect(page.getByText("Intent does not establish agreement or correctness.")).toBeVisible();
+  await expect(page.getByText("Fixture Provider")).toBeVisible();
+});
 
 async function expectAccessible(page: Page) {
   const results = await new AxeBuilder({ page })

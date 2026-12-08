@@ -39,6 +39,11 @@ def semantic_scholar_search(
     per_page: int = typer.Option(100, min=1, max=100),
     request_delay: float = typer.Option(1.0, min=0, max=60),
     resume: bool = typer.Option(False),
+    permit_context_display: bool = typer.Option(
+        False,
+        "--permit-context-display",
+        help="Record that applicable terms permit showing supplied citation passages.",
+    ),
 ) -> None:
     try:
         manifest = asyncio.run(
@@ -49,6 +54,7 @@ def semantic_scholar_search(
                 per_page=per_page,
                 request_delay=request_delay,
                 resume=resume,
+                display_contexts=permit_context_display,
             )
         )
     except (httpx.HTTPError, ValueError, TypeError, FileExistsError, OSError) as error:
@@ -77,11 +83,20 @@ def semantic_scholar_import_jsonl(
         "--dataset-kind",
         help="Semantic Scholar dataset artifact kind: papers or citations.",
     ),
+    permit_context_display: bool = typer.Option(
+        False,
+        "--permit-context-display",
+        help="Record that applicable terms permit showing supplied citation passages.",
+    ),
     output: Path = typer.Option(..., "--output"),
 ) -> None:
     try:
         manifest = import_semanticscholar_jsonl(
-            source, output, source_release=source_release, dataset_kind=dataset_kind
+            source,
+            output,
+            source_release=source_release,
+            dataset_kind=dataset_kind,
+            display_contexts=permit_context_display,
         )
     except (ValueError, TypeError, OSError) as error:
         console.print(f"[red]Import failed:[/red] {error}")

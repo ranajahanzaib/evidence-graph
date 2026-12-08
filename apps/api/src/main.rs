@@ -297,6 +297,38 @@ struct RelationshipResponse {
     next_cursor: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct CitationContextParams {
+    direction: String,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Serialize, FromRow)]
+struct CitationContext {
+    citing_work_id: String,
+    cited_work_id: String,
+    provider: String,
+    source_record_id: Option<String>,
+    context_text: Option<String>,
+    citation_intent: Option<String>,
+    influential: Option<bool>,
+    source_release: Option<String>,
+    license_note: Option<String>,
+    retrieved_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize)]
+struct CitationContextResponse {
+    source: &'static str,
+    #[serde(rename = "retrievedAt")]
+    retrieved_at: String,
+    #[serde(rename = "datasetReleaseId")]
+    dataset_release_id: Option<String>,
+    total: i64,
+    contexts: Vec<CitationContext>,
+}
+
 #[derive(Serialize)]
 struct ApiError {
     error: String,
@@ -805,6 +837,125 @@ async fn relationships(
     .into_response()
 }
 
+async fn citation_contexts(
+    State(state): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    params: Result<Query<CitationContextParams>, QueryRejection>,
+) -> Response {
+    let Path(work_id) = match path {
+        Ok(path) => path,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Work identifier is malformed."),
+    };
+    let Query(params) = match params {
+        Ok(params) => params,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, "Query parameters are malformed."),
+    };
+    let work_id = match validate_work_id(work_id) {
+        Ok(id) => id,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, message),
+    };
+    let (direction, limit, offset, _) = match validate_relationship_params(RelationshipParams {
+        direction: params.direction,
+        limit: params.limit,
+        offset: params.offset,
+        cursor: None,
+    }) {
+        Ok(values) => values,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, message),
+    };
+    let Some(pool) = state.pool else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The research database is not connected. Citation contexts are unavailable until a dataset release is loaded.",
+        );
+    };
+    let resolved_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM works WHERE id = $1 UNION ALL SELECT work_id FROM work_identifiers WHERE identifier_value = $1 ORDER BY 1 LIMIT 1",
+    )
+    .bind(&work_id)
+    .fetch_optional(&pool)
+    .await;
+    let resolved_id = match resolved_id {
+        Ok(Some(id)) => id,
+        Ok(None) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "The selected work is not present in this indexed release.",
+            );
+        }
+        Err(_) => {
+            error!("citation context work lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation contexts could not be loaded.",
+            );
+        }
+    };
+    let direction = match direction {
+        RelationshipDirection::References => "references",
+        RelationshipDirection::Citations => "citations",
+    };
+    let total = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM citation_contexts WHERE display_permitted = true AND (($2 = 'references' AND citing_work_id = $1) OR ($2 = 'citations' AND cited_work_id = $1))",
+    )
+    .bind(&resolved_id)
+    .bind(direction)
+    .fetch_one(&pool)
+    .await;
+    let total = match total {
+        Ok(total) => total,
+        Err(_) => {
+            error!("citation context count failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation contexts could not be loaded.",
+            );
+        }
+    };
+    let contexts = sqlx::query_as::<_, CitationContext>(
+        "SELECT citing_work_id, cited_work_id, provider, source_record_id, context_text, citation_intent, influential, source_release, license_note, retrieved_at FROM citation_contexts WHERE display_permitted = true AND (($1 = 'references' AND citing_work_id = $2) OR ($1 = 'citations' AND cited_work_id = $2)) ORDER BY citing_work_id, cited_work_id, provider, source_release, id LIMIT $3 OFFSET $4",
+    )
+    .bind(direction)
+    .bind(&resolved_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&pool)
+    .await;
+    let contexts = match contexts {
+        Ok(contexts) => contexts,
+        Err(_) => {
+            error!("citation context lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation contexts could not be loaded.",
+            );
+        }
+    };
+    let dataset_release_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM dataset_releases WHERE published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1",
+    )
+    .fetch_optional(&pool)
+    .await;
+    let dataset_release_id = match dataset_release_id {
+        Ok(id) => id,
+        Err(_) => {
+            error!("citation context release lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Citation contexts could not be loaded.",
+            );
+        }
+    };
+    Json(CitationContextResponse {
+        source: "EvidenceGraph indexed release",
+        retrieved_at: chrono::Utc::now().to_rfc3339(),
+        dataset_release_id,
+        total,
+        contexts,
+    })
+    .into_response()
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = dotenvy::dotenv();
@@ -868,6 +1019,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/ready", get(ready))
         .route("/api/v1/search", get(search))
         .route("/api/v1/works/{work_id}/relationships", get(relationships))
+        .route(
+            "/api/v1/works/{work_id}/citation-contexts",
+            get(citation_contexts),
+        )
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(rate_limit))
@@ -1092,6 +1247,7 @@ mod tests {
             "/ready",
             "/api/v1/search",
             "/api/v1/works/{work_id}/relationships",
+            "/api/v1/works/{work_id}/citation-contexts",
         ] {
             assert!(
                 paths.get(path).and_then(|item| item.get("get")).is_some(),
@@ -1104,6 +1260,11 @@ mod tests {
                 .is_some()
         );
         assert!(contract["components"]["headers"].get("RequestId").is_some());
+        assert!(
+            contract["components"]["schemas"]["CitationContext"]["properties"]
+                .get("license_note")
+                .is_some()
+        );
         assert!(contract["paths"]["/api/v1/search"]["get"]["responses"]["200"]["headers"]["X-Request-Id"].is_object());
     }
 }

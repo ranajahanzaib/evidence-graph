@@ -447,8 +447,8 @@ def publish_semanticscholar_release(
                     for index, context in enumerate(contexts):
                         cursor.execute(
                             """INSERT INTO citation_contexts (citing_work_id,cited_work_id,provider,context_text,citation_intent,
-                          influential,source_release,license_note,retrieved_at)
-                          SELECT %s,%s,'Semantic Scholar',%s,%s,%s,%s,%s,%s
+                          influential,source_release,license_note,retrieved_at,display_permitted)
+                          SELECT %s,%s,'Semantic Scholar',%s,%s,%s,%s,%s,%s,%s
                           WHERE NOT EXISTS (SELECT 1 FROM citation_contexts WHERE
                             citing_work_id=%s AND cited_work_id=%s AND provider='Semantic Scholar'
                             AND context_text IS NOT DISTINCT FROM %s AND citation_intent IS NOT DISTINCT FROM %s
@@ -462,6 +462,11 @@ def publish_semanticscholar_release(
                                 release_id,
                                 manifest.get("data_license"),
                                 datetime.fromisoformat(observation["retrieved_at"]),
+                                bool(
+                                    manifest.get(
+                                        "citation_contexts_display_permitted", False
+                                    )
+                                ),
                                 citing,
                                 cited,
                                 context,

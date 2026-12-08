@@ -20,6 +20,11 @@ and are never written to acquisition files. Public endpoints can be throttled;
 the adapter honors retry delays and supports resumable, bounded searches. The
 paper search endpoint returns at most 1,000 relevance-ranked results.
 
+Passages are not displayable by default. The acquisition and dataset import
+commands require the explicit `--permit-context-display` option to record that
+the operator verified the applicable terms permit showing provider passages.
+Database queries filter out all context rows without that permission flag.
+
 Semantic Scholar also offers a monthly Academic Graph dataset through a
 separate access flow. The pipeline accepts an authorized JSONL artifact and
 its release identifier; it does not fetch or redistribute gated data. Check

@@ -33,9 +33,10 @@ erDiagram
 - `unresolved_references` retains provider reference IDs that could not be
   resolved to a `works` row, along with their source release and reason. They do
   not become citation edges.
-- `citation_contexts` is a schema location for source-provided context and
-  intent. The current acquisition pipeline does not populate it, and the UI
-  does not display citation contexts.
+- `citation_contexts` stores provider-supplied passages and intent labels with
+  provider, source record, release, retrieval date, rights note, and an explicit
+  display-permission flag. Contexts are exposed only when that flag is true.
+  Intent is an observation and does not establish agreement or correctness.
 - `dataset_releases` stores source, retrieval and publication timestamps, and
   the acquisition manifest for a published release.
 
