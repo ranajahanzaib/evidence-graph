@@ -3323,7 +3323,8 @@ a {
   color: var(--ink, #26342e);
   background: var(--paper, #f8f7f3);
 }
-.profile-open-link { display: inline-block; margin: 0 0 1rem; color: var(--green, #42695e); font-size: .85rem; font-weight: 700; }
+.profile-open-link { display: inline-block; margin: 0 0 1rem; color: #315c4e; font-size: .85rem; font-weight: 700; }
+.theme-dark .profile-open-link { color: #acd6c5; }
 .profile-back { display: inline-block; margin-bottom: 2rem; color: var(--green, #42695e); }
 .profile-header { max-width: 850px; padding-bottom: 1.5rem; border-bottom: 1px solid var(--line, #dce1dc); }
 .profile-header h1 { margin: .5rem 0 1rem; font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.08; letter-spacing: -.04em; }
