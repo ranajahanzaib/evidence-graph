@@ -823,7 +823,7 @@ export default function Home() {
             </div>
             <div className="export-control">
               <details className="export-menu">
-                <summary className="export-button" aria-label="Open export formats">
+                <summary className="export-button">
                   <FileDown size={15} /> Export results <ChevronDown size={13} />
                 </summary>
                 <div className="export-menu-content">
