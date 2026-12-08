@@ -19,6 +19,7 @@ from evidencegraph_pipeline.normalization import OpenAlexWork, normalize_work
 API_URL = "https://api.openalex.org/works"
 SELECT = (
     "id,updated_date,doi,title,publication_year,type,cited_by_count,"
+    "ids,"
     "authorships,primary_location,open_access,is_retracted,has_fulltext,"
     "referenced_works,abstract_inverted_index,topics"
 )

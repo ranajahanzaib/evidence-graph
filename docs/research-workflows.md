@@ -6,17 +6,51 @@ performance figures; no such evaluation has been run for this project.
 
 ## Identity and citation reconstruction
 
-The current pipeline gives each OpenAlex work a deterministic internal ID and
-resolves a reference only when its OpenAlex work ID matches an acquired work.
-DOIs are preserved as identifier claims, not used alone to merge records.
-Unresolved reference IDs retain their provider and release provenance.
+The acquisition database keeps source records distinct. To produce an auditable
+cross-provider identity artifact, run `resolve-identities` over completed,
+normalized releases and metadata observations. Exact normalized identifiers
+are linked in precedence order: DOI, PMCID, PMID, arXiv, OpenAlex,
+Semantic Scholar, MAG, ACL, DBLP, and Corpus ID. Source IDs, dataset release
+IDs, retrieval dates, licensing notes, input manifest and artifact checksums,
+shared identifier evidence, and metadata differences are retained. Conflicting
+exact identifiers keep records out of a resolved group and create review
+candidates.
+
+Title candidates require a similar normalized title, a shared full author name,
+and publication years within one year. Their ranking score is not a probability;
+they never create links or groups. Unicode titles are preserved without
+transliteration or inferred translation equivalence. The output includes
+separate JSONL files for exact links, review candidates, unresolved records,
+and exact identity groups, with a manifest and quality report scoped only to the
+provided inputs. No accuracy or corpus-coverage metrics are inferred.
+
+Example, after acquiring completed source releases:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline resolve-identities \
+  --input data/raw/openalex \
+  --input data/raw/semantic-scholar \
+  --input data/raw/crossref \
+  --output data/derived/identity-resolution
+```
+
+The command accepts normalized work artifacts and individual metadata lookup
+observation directories, including identifier-bearing PMID, PMC, DOI, arXiv,
+ORCID, and other supported records. Organization-only records do not become
+works. The generated artifact is reviewable output; it does not rewrite
+database work IDs or merge citation edges. Citation target resolution remains
+source-scoped to acquired OpenAlex work IDs. Unresolved reference IDs retain
+their provider and release provenance.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,
 or citation count never creates an edge. Missing edges describe the loaded or
 indexed scope; they do not establish that a citation does not exist.
 
-Cross-provider identity resolution and version linking remain unavailable. Semantic Scholar acquisition can store provider-supplied citation contexts, but the web API returns passages only when release permissions allow display. Use the citation-evidence API to inspect per-edge provider provenance and unresolved reference IDs. See the [data model](data-model.md), [API reference](api.md), and [methodology](methodology.md).
+Semantic Scholar acquisition can store provider-supplied citation contexts,
+but the web API returns passages only when release permissions allow display.
+Use the citation-evidence API to inspect per-edge provider provenance and
+unresolved reference IDs. See the [data model](data-model.md), [API reference](api.md), and [methodology](methodology.md).
 
 ## Search and visualizations
 

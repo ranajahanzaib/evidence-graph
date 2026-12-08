@@ -51,6 +51,25 @@ def test_normalization_preserves_provider_reference_ids_without_claiming_resolut
     assert normalized["identity_resolution"] == "source_record_only"
 
 
+def test_normalization_retains_openalex_external_identifiers() -> None:
+    work = OpenAlexWork.model_validate(
+        {
+            "id": "https://openalex.org/W123",
+            "title": "Evidence networks",
+            "ids": {
+                "pmid": "https://pubmed.ncbi.nlm.nih.gov/12345",
+                "pmcid": "https://pmc.ncbi.nlm.nih.gov/articles/PMC987654/",
+                "arxiv": "2301.01234v2",
+            },
+        }
+    )
+
+    normalized = normalize_work(work)
+    assert normalized["identifiers"]["pmid"] == "12345"
+    assert normalized["identifiers"]["pmc"] == "PMC987654"
+    assert normalized["identifiers"]["arxiv"] == "2301.01234v2"
+
+
 def test_missing_title_is_rejected_for_quarantine() -> None:
     try:
         OpenAlexWork.model_validate({"id": "https://openalex.org/W123", "title": "  "})

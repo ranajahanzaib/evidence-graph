@@ -186,6 +186,38 @@ def publish_openalex_release(input_dir: Path, database_url: str) -> dict[str, An
                                 """,
                                 (work["id"], doi, doi.lower(), release_id),
                             )
+                        identifiers = work.get("identifiers") or {}
+                        for identifier_type in (
+                            "pmid",
+                            "pmc",
+                            "arxiv",
+                            "mag",
+                            "acl",
+                            "dblp",
+                        ):
+                            value = identifiers.get(identifier_type)
+                            if not value:
+                                continue
+                            normalized = str(value).strip().lower()
+                            cursor.execute(
+                                """
+                                INSERT INTO work_identifiers (
+                                    work_id, provider, identifier_type, identifier_value,
+                                    normalized_value, match_method, resolution_status, source_release
+                                ) VALUES (%s, 'OpenAlex', %s, %s, %s, 'provider_claimed_mapping', 'candidate', %s)
+                                ON CONFLICT (work_id, provider, identifier_type, normalized_value)
+                                DO UPDATE SET identifier_value = EXCLUDED.identifier_value,
+                                              source_release = EXCLUDED.source_release,
+                                              retrieved_at = now()
+                                """,
+                                (
+                                    work["id"],
+                                    identifier_type,
+                                    str(value),
+                                    normalized,
+                                    release_id,
+                                ),
+                            )
                         report["works_upserted"] += 1
 
             # Second pass resolves references against the complete indexed set.
@@ -403,6 +435,11 @@ def publish_semanticscholar_release(
                         ("doi", identifiers.get("doi")),
                         ("arxiv", identifiers.get("arxiv")),
                         ("pmid", identifiers.get("pmid")),
+                        ("pmc", identifiers.get("pmc")),
+                        ("mag", identifiers.get("mag")),
+                        ("acl", identifiers.get("acl")),
+                        ("dblp", identifiers.get("dblp")),
+                        ("corpus_id", identifiers.get("corpus_id")),
                     ):
                         if not value:
                             continue
