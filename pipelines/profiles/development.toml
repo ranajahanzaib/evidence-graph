@@ -1,0 +1,7 @@
+name = "development-sample"
+query = "research data management"
+from_year = 2020
+to_year = 2025
+max_records = 100
+per_page = 100
+request_delay = 0.2

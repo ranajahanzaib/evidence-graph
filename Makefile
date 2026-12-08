@@ -1,4 +1,4 @@
-.PHONY: setup dev api migrate ingest publish lint typecheck test format build clean compose-up compose-indexed compose-down
+.PHONY: setup dev api migrate ingest profile publish lint typecheck test format build clean compose-up compose-indexed compose-down
 
 setup:
 	 pnpm install --frozen-lockfile
@@ -17,6 +17,10 @@ migrate:
 ingest:
 	 @test -n "$(QUERY)" || { echo 'Set QUERY="your OpenAlex search"'; exit 2; }
 	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline openalex-search --query "$(QUERY)" $(ARGS)
+
+profile:
+	 @test -n "$(PROFILE)" || { echo 'Set PROFILE=path/to/profile.toml'; exit 2; }
+	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline openalex-profile --profile "$(PROFILE)" --output "$(or $(OUTPUT),data/raw/openalex-profile)" $(if $(EXTEND_FROM),--extend-from "$(EXTEND_FROM)",)
 
 publish:
 	 @test -n "$(INPUT)" || { echo 'Set INPUT=path/to/acquisition'; exit 2; }

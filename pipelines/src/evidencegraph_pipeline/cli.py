@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from evidencegraph_pipeline.openalex import ingest_openalex
+from evidencegraph_pipeline.openalex_profile import ingest_openalex_profile
 from evidencegraph_pipeline.pes2o import ingest_pes2o_v3
 from evidencegraph_pipeline.publishing import (
     publish_openalex_release,
@@ -27,6 +28,27 @@ app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("openalex-profile")
+def openalex_profile(
+    profile: Path = typer.Option(..., "--profile", exists=True, readable=True),
+    output: Path = typer.Option(Path("data/raw/openalex-profile"), "--output", "-o"),
+    extend_from: Path | None = typer.Option(
+        None, "--extend-from", exists=True, file_okay=False
+    ),
+) -> None:
+    try:
+        manifest = asyncio.run(
+            ingest_openalex_profile(
+                config_path=profile, output=output, extend_from=extend_from
+            )
+        )
+    except (httpx.HTTPError, ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Acquisition failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(f"OpenAlex profile records: {manifest['records_normalized']}")
+    console.print(f"Manifest: {output / 'manifest.json'}")
 
 
 @app.command("semantic-scholar-search")
