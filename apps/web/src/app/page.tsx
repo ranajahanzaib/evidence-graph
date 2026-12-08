@@ -1485,7 +1485,7 @@ export default function Home() {
             {response && !loading && pageWorks.length ? (
               <div className="search-results-toolbar" aria-label="Search result controls">
                 <label>Sort by<select value={searchFilters.sort} onChange={(event) => void runSearch(query, 1, { ...searchFilters, sort: event.target.value as SearchFilters["sort"], page: 1 })}><option value="relevance">Relevance</option><option value="date">Publication date</option><option value="citations">Citation count</option><option value="title">Title within page</option></select></label>
-                <button type="button" aria-label={`Sort ${searchFilters.sortDirection === "desc" ? "ascending" : "descending"}`} onClick={() => void runSearch(query, 1, { ...searchFilters, sortDirection: searchFilters.sortDirection === "desc" ? "asc" : "desc", page: 1 })}>{searchFilters.sortDirection === "desc" ? "Descending" : "Ascending"}</button>
+                <button type="button" onClick={() => void runSearch(query, 1, { ...searchFilters, sortDirection: searchFilters.sortDirection === "desc" ? "asc" : "desc", page: 1 })}>{searchFilters.sortDirection === "desc" ? "Descending" : "Ascending"}</button>
                 <div className="search-view-toggle" role="group" aria-label="Search results layout">
                   <button type="button" aria-pressed={searchFilters.view === "list"} onClick={() => { const next = { ...searchFilters, view: "list" as const }; setSearchFilters(next); writeSearchUrl(query, next); }}>List</button>
                   <button type="button" aria-pressed={searchFilters.view === "table"} onClick={() => { const next = { ...searchFilters, view: "table" as const }; setSearchFilters(next); writeSearchUrl(query, next); }}>Compact table</button>
