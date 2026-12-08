@@ -43,10 +43,16 @@ def _work(source_id: str, work_id: str, references: list[str]) -> dict[str, obje
     }
 
 
-def _release(directory: Path, release_id: str, records: list[dict]) -> Path:
+def _release(
+    directory: Path,
+    release_id: str,
+    records: list[dict],
+    *,
+    source: str = "OpenAlex Works API",
+) -> Path:
     directory.mkdir()
     manifest = {
-        "source": "OpenAlex Works API",
+        "source": source,
         "dataset_release_id": release_id,
         "retrieved_at_completed": datetime.now(UTC).isoformat(),
         "records_quarantined": 0,
@@ -85,12 +91,28 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
     assert report["citation_edges_inserted"] == 1
     assert report["unresolved_references"] == 1
 
+    snapshot_release = _release(
+        tmp_path / "snapshot-release",
+        "snapshot-integration-release",
+        [
+            _work(
+                "https://openalex.org/W3",
+                "snapshot-work-3",
+                ["https://openalex.org/W2"],
+            )
+        ],
+        source="OpenAlex Works Snapshot JSONL",
+    )
+    snapshot_report = publish_openalex_release(snapshot_release, DATABASE_URL or "")
+    assert snapshot_report["works_upserted"] == 1
+    assert snapshot_report["citation_edges_inserted"] == 1
+
     with psycopg.connect(DATABASE_URL) as connection:
-        assert connection.execute("SELECT count(*) FROM works").fetchone()[0] == 2
-        assert connection.execute("SELECT count(*) FROM citations").fetchone()[0] == 1
+        assert connection.execute("SELECT count(*) FROM works").fetchone()[0] == 3
+        assert connection.execute("SELECT count(*) FROM citations").fetchone()[0] == 2
         assert (
             connection.execute("SELECT count(*) FROM citation_sources").fetchone()[0]
-            == 1
+            == 2
         )
         assert (
             connection.execute("SELECT count(*) FROM unresolved_references").fetchone()[

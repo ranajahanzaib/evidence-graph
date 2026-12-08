@@ -1,6 +1,6 @@
 # Scholarly data pipeline
 
-The pipeline acquires OpenAlex Works API pages, Semantic Scholar API or authorized dataset records, and optional peS2o V3 text shards. It validates and normalizes provider records into provenance-bearing local artifacts. Completed OpenAlex and Semantic Scholar releases can be published to PostgreSQL. peS2o text remains a separate artifact and is not converted into citation edges.
+The pipeline acquires OpenAlex Works API pages or selected public snapshot parts, Semantic Scholar API or authorized dataset records, and optional peS2o V3 text shards. It validates and normalizes provider records into provenance-bearing local artifacts. Completed OpenAlex API and snapshot releases and Semantic Scholar releases can be published to PostgreSQL. peS2o text remains a separate artifact and is not converted into citation edges.
 
 ## Install
 
@@ -27,6 +27,8 @@ commands currently provided by the pipeline CLI.
 
 For reproducible subsets or incremental expansions, use a TOML profile with
 `openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
+For bounded compressed snapshot selections, use `openalex-snapshot`; see the
+[snapshot subset guide](../docs/ingestion.md#acquire-a-bounded-openalex-snapshot-subset).
 
 ## Optional metadata providers
 
