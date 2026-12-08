@@ -1,5 +1,6 @@
 import {
   fetchIndexedCitationContexts,
+  fetchIndexedCitationEvidence,
   fetchIndexedObservatory,
   fetchIndexedRelationships,
   fetchIndexedSearch,
@@ -565,6 +566,32 @@ async function observatory(request: Request, env: Env) {
   }
 }
 
+async function citationEvidence(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const workId = params.get("workId")?.trim() ?? "";
+  const direction = params.get("direction");
+  const limit = Number(params.get("limit") ?? 24);
+  const offset = Number(params.get("offset") ?? 0);
+  if (!workId || workId.length > 256 || /[\u0000-\u001f\u007f]/.test(workId) ||
+      (direction !== "references" && direction !== "citations") ||
+      !Number.isInteger(limit) || limit < 1 || limit > 50 ||
+      !Number.isInteger(offset) || offset < 0 || offset > 10_000) {
+    return error("Provide a work identifier, direction (references or citations), limit (1–50), and offset (0–10000).", 400);
+  }
+  const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
+  if (!apiBase) return json({ source: "unavailable", retrievedAt: new Date().toISOString(),
+    datasetReleaseId: null, workId, direction, total: null, edges: [], unresolvedTotal: null,
+    unresolvedReferences: [], sourceCoverage: [] });
+  try {
+    const result = await fetchIndexedCitationEvidence(
+      apiBase, workId, direction, limit, offset, AbortSignal.timeout(12_000),
+    );
+    return json(result.data, 200, result.requestId);
+  } catch {
+    return error("Citation evidence is unavailable from the indexed source. Retry later.", 503);
+  }
+}
+
 async function citationContexts(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const workId = params.get("workId")?.trim() ?? "";
@@ -616,6 +643,10 @@ export default {
     if (url.pathname === "/api/observatory") {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return observatory(request, env);
+    }
+    if (url.pathname === "/api/citation-evidence") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return citationEvidence(request, env);
     }
     if (url.pathname === "/api/citation-contexts") {
       if (request.method !== "GET") return error("Method not allowed.", 405);

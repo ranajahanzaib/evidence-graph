@@ -64,3 +64,14 @@ The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint whe
 - Validation counts, the publication quality report, and licensing notes are read from the published release manifest. Absent manifest values remain `null` in the downloadable report.
 - Embedding coverage reports unavailable because the current database has no versioned embedding store; it is not reported as zero.
 - The web app's Corpus observatory page exports the currently selected report as JSON. All figures describe the indexed release and do not estimate full literature coverage.
+
+## Citation evidence and source coverage
+
+`GET /api/v1/works/{id}/citation-evidence?direction=references|citations&limit=<n>&offset=<n>`
+
+- Returns canonical directed edges with their separate provider, source release, optional source-record ID, and influential observation. Provider evidence is not combined into duplicate graph edges.
+- For `direction=references`, unresolved provider identifiers are returned with provider, release, reason, and discovery time. They remain unresolved and do not become citation edges. For `direction=citations`, the unresolved-reference list is empty and `unresolvedTotal` is `null` because unresolved identifiers belong to other citing works.
+- `sourceCoverage` lists published source releases and corpus-wide counts of stored provider edge records and unresolved identifiers. It also includes available publish-report counts for duplicate references, already-present canonical edges, skipped self-references, chronology anomalies, references seen, and quarantined records.
+- A missing publish-report value is `null` and means that release did not record that metric. A recorded zero remains `0`. These counts describe database observations by release and do not prove provider completeness for a particular work.
+- The response can span multiple releases, so `datasetReleaseId` is `null`; use each evidence entry and coverage row's release ID to identify its scope. `limit` defaults to 24 and is bounded to 1–50; `offset` defaults to 0 and is bounded to 0–10,000 for both edge and unresolved-reference pages.
+- Provider-reported cited-by counts, canonical indexed edges, and the currently visible graph remain separate measures. Citation contexts are exposed separately and only when their display-permission flag is true.

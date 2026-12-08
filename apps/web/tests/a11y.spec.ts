@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import openAlexFixture from "./fixtures/openalex-works.json";
 import { deriveCitationRelationshipMetrics } from "../src/app/relationship-metrics";
@@ -275,4 +276,40 @@ test("corpus observatory labels release scope, missing metadata, and exports its
   await page.getByRole("button", { name: "Download quality report" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("evidencegraph-quality-release-1.json");
+});
+
+
+test("publication profiles expose provider evidence, unresolved identifiers, and release coverage", async ({ page }) => {
+  const html = await readFile("out/index.html", "utf8");
+  await page.route("**/paper/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+  await page.route("**/api/work?*", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ source: "OpenAlex", retrievedAt: "2026-12-08T00:00:00Z", datasetReleaseId: "release-a", publication: {
+      id: "https://openalex.org/W123", sourceId: "https://openalex.org/W123", doi: null, title: "Evidence Fixture Work", year: 2021, publicationDate: null, type: "article", providerCitedByCount: 4, authors: [], topics: [], venue: null, openAccess: null, retracted: null, referencedWorks: [], abstract: null, identifiers: [{ provider: "OpenAlex", value: "https://openalex.org/W123" }],
+    } }),
+  }));
+  await page.route("**/api/relationships?*", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ source: "EvidenceGraph indexed release", retrievedAt: "2026-12-08T00:00:00Z", datasetReleaseId: "release-a", total: 1, works: [{ id: "target-1", title: "Cited Fixture Work", year: 2019, doi: null }] }),
+  }));
+  await page.route("**/api/citation-evidence?*", (route) => {
+    const direction = new URL(route.request().url()).searchParams.get("direction");
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        source: "EvidenceGraph indexed corpus", retrievedAt: "2026-12-08T00:00:00Z", datasetReleaseId: null, workId: "https://openalex.org/W123", direction, total: 1,
+        edges: [{ citing_work_id: "https://openalex.org/W123", cited_work_id: "target-1", evidence: [{ provider: "OpenAlex", source_release: "release-a", source_record_id: null, influential: null }, { provider: "Semantic Scholar", source_release: "release-b", source_record_id: "S2:record", influential: true }] }],
+        unresolvedTotal: direction === "references" ? 1 : 0, unresolvedReferences: direction === "references" ? [{ provider: "Semantic Scholar", external_identifier: "S2:unresolved", source_release: "release-b", reason: "target_not_in_indexed_works", discovered_at: "2026-12-08T00:00:00Z" }] : [],
+        sourceCoverage: [{ release_id: "release-a", source: "OpenAlex", source_release: "api snapshot", retrieved_at: "2026-12-08T00:00:00Z", citation_edges: 1, unresolved_references: 0, report: { referencesSeen: 0, duplicateReferencesInSource: null } }],
+      }),
+    });
+  });
+  await page.goto("/paper/https%3A%2F%2Fopenalex.org%2FW123");
+  await expect(page.getByRole("heading", { name: "Evidence Fixture Work" })).toBeVisible();
+  await page.getByRole("button", { name: "Citation evidence" }).click();
+  await expect(page.getByText("Semantic Scholar · release release-b · record S2:record · provider marked influential").first()).toBeVisible();
+  await expect(page.getByText("S2:unresolved", { exact: true })).toBeVisible();
+  await page.getByText("Published source-release coverage").first().click();
+  await expect(page.getByText("duplicateReferencesInSource: Not recorded by this release").first()).toBeVisible();
+  await expectAccessible(page);
 });

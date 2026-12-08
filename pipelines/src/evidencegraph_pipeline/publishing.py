@@ -21,6 +21,37 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _track_semanticscholar_relationship(
+    report: dict[str, Any],
+    seen_edges: set[tuple[str, str]],
+    citing: str,
+    cited: str,
+    years: dict[str, int | None],
+) -> bool:
+    if citing == cited:
+        report["self_references_skipped"] += 1
+        return False
+    edge = (citing, cited)
+    if edge in seen_edges:
+        report["duplicate_references_in_source"] += 1
+        return True
+    seen_edges.add(edge)
+    citing_year = years.get(citing)
+    cited_year = years.get(cited)
+    if citing_year is not None and cited_year is not None and cited_year > citing_year:
+        report["chronology_anomalies_preserved"] += 1
+        if len(report["chronology_anomaly_examples"]) < 10:
+            report["chronology_anomaly_examples"].append(
+                {
+                    "citing_work_id": citing,
+                    "citing_year": citing_year,
+                    "cited_work_id": cited,
+                    "cited_year": cited_year,
+                }
+            )
+    return True
+
+
 def _provider_id(value: str) -> str:
     return value.rstrip("/").lower()
 
@@ -312,8 +343,14 @@ def publish_semanticscholar_release(
         "dataset_release_id": release_id,
         "source": "Semantic Scholar",
         "works_upserted": 0,
+        "references_seen": 0,
         "citation_edges_inserted": 0,
+        "citation_edges_already_present": 0,
         "unresolved_references": 0,
+        "duplicate_references_in_source": 0,
+        "self_references_skipped": 0,
+        "chronology_anomalies_preserved": 0,
+        "chronology_anomaly_examples": [],
         "contexts_inserted": 0,
         "limitations": [
             "Semantic Scholar work IDs remain source scoped; this publisher does not merge them with OpenAlex identities.",
@@ -388,14 +425,18 @@ def publish_semanticscholar_release(
                         )
                     report["works_upserted"] += 1
                 rows = cursor.execute("""
-                  SELECT normalized_value, work_id FROM work_identifiers
-                  WHERE provider='Semantic Scholar' AND identifier_type='paper'
+                  SELECT wi.normalized_value, wi.work_id, w.publication_year
+                  FROM work_identifiers wi JOIN works w ON w.id=wi.work_id
+                  WHERE wi.provider='Semantic Scholar' AND wi.identifier_type='paper'
                 """).fetchall()
                 ids = {
                     row["normalized_value"].lower().removeprefix("s2:"): row["work_id"]
                     for row in rows
                 }
+                years = {row["work_id"]: row["publication_year"] for row in rows}
+                seen_edges: set[tuple[str, str]] = set()
                 for observation in relations:
+                    report["references_seen"] += 1
                     paper_id, related_id = (
                         observation.get("paper_id"),
                         observation.get("related_paper_id"),
@@ -423,13 +464,16 @@ def publish_semanticscholar_release(
                             )
                             report["unresolved_references"] += cursor.rowcount
                         continue
-                    if citing == cited:
+                    if not _track_semanticscholar_relationship(
+                        report, seen_edges, citing, cited, years
+                    ):
                         continue
                     cursor.execute(
                         "INSERT INTO citations (citing_work_id,cited_work_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                         (citing, cited),
                     )
                     report["citation_edges_inserted"] += cursor.rowcount
+                    report["citation_edges_already_present"] += 1 - cursor.rowcount
                     cursor.execute(
                         """INSERT INTO citation_sources (citing_work_id,cited_work_id,provider,source_release,source_record_id,influential)
                       VALUES (%s,%s,'Semantic Scholar',%s,%s,%s) ON CONFLICT (citing_work_id,cited_work_id,provider,source_release)

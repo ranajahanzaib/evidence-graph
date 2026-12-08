@@ -107,6 +107,26 @@
         }
       }
     },
+    "/api/v1/works/{work_id}/citation-evidence": {
+      "get": {
+        "tags": ["Research"],
+        "summary": "Inspect provider evidence for citation relationships",
+        "parameters": [
+          { "name": "work_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          { "name": "direction", "in": "query", "required": true, "schema": { "type": "string", "enum": ["references", "citations"] } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 24 } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Paged canonical edges with provider evidence, unresolved reference IDs, and release-level coverage", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CitationEvidenceResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "description": "Work is not in the indexed corpus", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/Unavailable" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/api/v1/observatory": {
       "get": {
         "tags": ["Research"],
@@ -139,6 +159,7 @@
       "CitationContext": { "type": "object", "required": ["citing_work_id", "cited_work_id", "provider", "context_text", "citation_intent", "influential", "source_release", "license_note", "retrieved_at"], "properties": { "citing_work_id": { "type": "string" }, "cited_work_id": { "type": "string" }, "provider": { "type": "string" }, "source_record_id": { "type": ["string", "null"] }, "context_text": { "type": ["string", "null"] }, "citation_intent": { "type": ["string", "null"] }, "influential": { "type": ["boolean", "null"] }, "source_release": { "type": ["string", "null"] }, "license_note": { "type": ["string", "null"] }, "retrieved_at": { "type": "string", "format": "date-time" } } },
       "CitationContextResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "contexts"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": "integer" }, "contexts": { "type": "array", "items": { "$ref": "#/components/schemas/CitationContext" } } } },
       "ObservatoryResponse": { "type": "object", "required": ["generatedAt", "available", "releases"], "properties": { "generatedAt": { "type": "string", "format": "date-time" }, "available": { "type": "boolean" }, "reason": { "type": ["string", "null"] }, "release": { "type": "object" }, "releases": { "type": "array", "items": { "type": "object" } }, "counts": { "type": "object" }, "fieldCoverage": { "type": "array", "items": { "type": "object", "required": ["field", "observed", "missing", "scope"] } }, "byYear": { "type": "array", "items": { "type": "object" } }, "byPublicationType": { "type": "array", "items": { "type": "object" } }, "providerCoverage": { "type": "array", "items": { "type": "object" } }, "identityResolution": { "type": "array", "items": { "type": "object" } }, "validation": { "type": "object" }, "licensing": { "type": "object" }, "embeddings": { "type": "object", "required": ["status", "reason"] } } },
+      "CitationEvidenceResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "workId", "direction", "total", "edges", "unresolvedTotal", "unresolvedReferences", "sourceCoverage"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"], "description": "Null because evidence can span multiple provider releases." }, "workId": { "type": "string" }, "direction": { "type": "string", "enum": ["references", "citations"] }, "total": { "type": "integer" }, "edges": { "type": "array", "items": { "type": "object", "required": ["citing_work_id", "cited_work_id", "evidence"] } }, "unresolvedTotal": { "type": ["integer", "null"], "description": "Null when direction is citations because unresolved IDs are attached to the citing works." }, "unresolvedReferences": { "type": "array", "items": { "type": "object" } }, "sourceCoverage": { "type": "array", "items": { "type": "object", "required": ["release_id", "source", "retrieved_at", "citation_edges", "unresolved_references", "report"] } } } },
       "ApiError": { "type": "object", "required": ["error"], "properties": { "error": { "type": "string" } } }
     },
     "responses": {

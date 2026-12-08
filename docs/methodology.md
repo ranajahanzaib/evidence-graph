@@ -2,9 +2,9 @@
 
 ## Citation graph
 
-An edge is created only when an OpenAlex work's `referenced_works` entry resolves to a work present in the indexed database. Its direction is the source work (citing) to the reference target (cited). Duplicate sources retain separate provenance in `citation_sources`; the canonical edge is unique by `(citing_work_id, cited_work_id)`.
+An edge is created only from an observed OpenAlex reference or Semantic Scholar relationship whose target resolves to a work present in the indexed database. Its direction is the source work (citing) to the reference target (cited). Duplicate provider records retain separate source and release evidence in `citation_sources`; the canonical edge is unique by `(citing_work_id, cited_work_id)`. Semantic Scholar identifiers remain source scoped; DOI-like claims do not merge provider identities.
 
-An unresolved provider ID is recorded with the citing work, provider ID, source release, and reason. It is not converted into a citation edge. Self-references are skipped. Chronology anomalies are retained and reported because dates may describe preprints, versions, corrections, or metadata errors.
+An unresolved provider ID is recorded with the citing work, provider ID, source release, and reason. It is not converted into a citation edge. Repeated references are counted in the release publish report, self-references are skipped, and chronology anomalies are retained and reported because dates may describe preprints, versions, corrections, or metadata errors. The citation-evidence API exposes provider and release evidence, unresolved IDs, and available release-level quality counts; absent measurements remain unavailable rather than zero.
 
 The citation path view performs a bounded breadth-first search over observed edges whose endpoints are currently loaded in the workspace. It reports paths from citing to cited works and displays the lineage in reverse order, with cited works first and reported years visible. Search limits apply to depth, nodes, edges, and elapsed search time. A complete search with no path means no path in the loaded graph; it does not establish that the full indexed corpus has no path.
 
@@ -14,7 +14,7 @@ Communities are deterministic weakly connected components of the currently visib
 
 ## Counts
 
-`provider_cited_by_count` comes from OpenAlex. It can include works outside the current indexed subset. The graph edge count is the number of resolved citation relationships among works currently loaded through search or explicit one-hop expansion. These quantities are not interchangeable.
+`provider_cited_by_count` is a provider-reported value and can include works outside the current indexed subset. Canonical indexed edges are separate directed relationships; the visible graph is limited to the currently loaded works. These quantities are not interchangeable.
 
 ## Search
 

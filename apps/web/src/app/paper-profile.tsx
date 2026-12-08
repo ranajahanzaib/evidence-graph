@@ -30,6 +30,24 @@ type RelationshipResponse = {
   total: number | null;
   works: Work[];
 };
+type CitationEvidenceResponse = {
+  source: string;
+  retrievedAt: string;
+  workId: string;
+  direction: "references" | "citations";
+  total: number | null;
+  edges: Array<{
+    citing_work_id: string;
+    cited_work_id: string;
+    evidence: Array<{ provider: string; source_release: string; source_record_id: string | null; influential: boolean | null }>;
+  }>;
+  unresolvedTotal: number | null;
+  unresolvedReferences: Array<{ provider: string; external_identifier: string; source_release: string; reason: string; discovered_at: string }>;
+  sourceCoverage: Array<{
+    release_id: string; source: string; source_release: string | null; retrieved_at: string;
+    citation_edges: number; unresolved_references: number; report: Record<string, number | null>;
+  }>;
+};
 type ProfileResponse = {
   source: string;
   retrievedAt: string;
@@ -37,7 +55,7 @@ type ProfileResponse = {
   publication: ProfileWork;
 };
 
-const tabs = ["Overview", "References", "Citing works", "Timeline", "Metrics"] as const;
+const tabs = ["Overview", "References", "Citing works", "Citation evidence", "Timeline", "Metrics"] as const;
 type Tab = (typeof tabs)[number];
 
 function publicationDate(value: string | null) {
@@ -48,10 +66,41 @@ function publicationDate(value: string | null) {
     : new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" }).format(timestamp);
 }
 
+function EvidenceDirection({ title, data }: { title: string; data: CitationEvidenceResponse }) {
+  const edges = data.edges.length ? <ol className="citation-evidence-list">{data.edges.map((edge) => <li key={`${edge.citing_work_id}:${edge.cited_work_id}`}>
+    <strong>{edge.citing_work_id} → {edge.cited_work_id}</strong>
+    {edge.evidence.length ? <ul>{edge.evidence.map((item) => <li key={`${item.provider}:${item.source_release}`}>
+      {item.provider} · release {item.source_release}{item.source_record_id ? ` · record ${item.source_record_id}` : ""}{item.influential === null ? "" : item.influential ? " · provider marked influential" : " · provider did not mark influential"}
+    </li>)}</ul> : <p>No source provenance entry is stored for this canonical edge.</p>}
+  </li>)}</ol> : <p className="profile-empty">No canonical citation edges are recorded in this indexed direction. This is not evidence of a provider-reported zero.</p>;
+  return <section className="citation-evidence-direction">
+    <h3>{title}</h3>
+    <p className="profile-scope">{data.total === null ? "Indexed edge total unavailable" : `${data.total.toLocaleString()} canonical edges in the indexed corpus`}. Response retrieved {new Date(data.retrievedAt).toLocaleString()}.</p>
+    {edges}
+    {title === "References" ? <>
+      <h4>Unresolved reference identifiers</h4>
+      <p className="profile-scope">{data.unresolvedTotal === null ? "Unresolved-reference total unavailable." : `${data.unresolvedTotal.toLocaleString()} unresolved identifiers recorded for this work.`}</p>
+      {data.unresolvedReferences.length ? <ul>{data.unresolvedReferences.map((item) => <li key={`${item.provider}:${item.source_release}:${item.external_identifier}`}>
+        <strong>{item.external_identifier}</strong> · {item.provider} · release {item.source_release} · {item.reason}
+      </li>)}</ul> : <p className="profile-empty">No unresolved identifiers are recorded on this page.</p>}
+    </> : null}
+    <details className="citation-source-coverage"><summary>Published source-release coverage</summary>
+      <p>These counts are corpus-wide records by release. A zero means zero rows are stored; it does not establish provider completeness for this work.</p>
+      {data.sourceCoverage.map((release) => <article key={release.release_id}>
+        <h4>{release.source} · {release.source_release ?? release.release_id}</h4>
+        <p>Retrieved {new Date(release.retrieved_at).toLocaleString()} · {release.citation_edges.toLocaleString()} provider edge records · {release.unresolved_references.toLocaleString()} unresolved identifiers</p>
+        <ul>{Object.entries(release.report).map(([name, value]) => <li key={name}>{name}: {value === null ? "Not recorded by this release" : value.toLocaleString()}</li>)}</ul>
+      </article>)}
+    </details>
+  </section>;
+}
+
 export function PaperProfile({ identifier }: { identifier: string }) {
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [references, setReferences] = useState<RelationshipResponse | null>(null);
   const [citations, setCitations] = useState<RelationshipResponse | null>(null);
+  const [citationEvidence, setCitationEvidence] = useState<{ references: CitationEvidenceResponse; citations: CitationEvidenceResponse } | null>(null);
+  const [citationEvidenceError, setCitationEvidenceError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("Overview");
   const [loading, setLoading] = useState(true);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
@@ -83,6 +132,21 @@ export function PaperProfile({ identifier }: { identifier: string }) {
         } catch (reason) {
           if (controller.signal.aborted) return;
           setRelationshipError(reason instanceof Error ? reason.message : "Relationships are unavailable.");
+        }
+        try {
+          const values = await Promise.all((["references", "citations"] as const).map(async (direction) => {
+            const evidenceParams = new URLSearchParams({ workId: data.publication.id, direction, limit: "24", offset: "0" });
+            const evidenceResponse = await fetch(`/api/citation-evidence?${evidenceParams}`, { signal: controller.signal, cache: "no-store" });
+            const evidenceBody = await evidenceResponse.json();
+            if (!evidenceResponse.ok) throw new Error(evidenceBody.error ?? "Citation evidence is unavailable.");
+            return evidenceBody as CitationEvidenceResponse;
+          }));
+          setCitationEvidence({ references: values[0], citations: values[1] });
+          setCitationEvidenceError(null);
+        } catch (reason) {
+          if (controller.signal.aborted) return;
+          setCitationEvidence(null);
+          setCitationEvidenceError(reason instanceof Error ? reason.message : "Citation evidence is unavailable.");
         }
       } catch (reason) {
         if (controller.signal.aborted) return;
@@ -134,6 +198,15 @@ export function PaperProfile({ identifier }: { identifier: string }) {
         </> : null}
         {tab === "References" ? <><h2>References</h2>{relationshipList(references, "References")}</> : null}
         {tab === "Citing works" ? <><h2>Citing works</h2>{relationshipList(citations, "Citing works")}</> : null}
+        {tab === "Citation evidence" ? <>
+          <h2>Provider evidence and unresolved references</h2>
+          <p className="profile-scope">Canonical edges below are supported by the listed provider and release records. Release totals are corpus-wide and do not describe this work alone. An empty evidence list means no supporting record is stored in the listed scope; it does not establish that no citation exists.</p>
+          {!citationEvidence ? <p className="profile-empty">{citationEvidenceError ?? "Citation evidence is unavailable for this lookup."}</p> : <>
+            {citationEvidence.references.source === "unavailable" && citationEvidence.citations.source === "unavailable" ? <p className="profile-empty">The indexed evidence service is not configured for this lookup.</p> : null}
+            <EvidenceDirection title="References" data={citationEvidence.references} />
+            <EvidenceDirection title="Citing works" data={citationEvidence.citations} />
+          </>}
+        </> : null}
         {tab === "Timeline" ? <><h2>Publication and observed relationship years</h2><p className="profile-scope">Years use the publication year for this work and the relationship records returned in the current lookups only. Counts are not corpus-wide.</p><ul className="profile-timeline"><li><strong>{profile.publication.year ?? "Year unknown"}</strong><span>This publication</span></li>{yearCounts.length ? yearCounts.map(([year, count]) => <li key={year}><strong>{year}</strong><span>{count} returned reference or citing-work records</span></li>) : <li>No relationship publication years are available in the returned scope.</li>}</ul></> : null}
         {tab === "Metrics" ? <><h2>Relationship metrics</h2><dl className="profile-metrics"><div><dt>Provider-reported cited-by count</dt><dd>{profile.publication.providerCitedByCount ?? "Unavailable"}</dd></div><div><dt>Citing works returned in current lookup</dt><dd>{citations ? `${citations.works.length} of ${citations.total ?? "unknown total"}` : "Unavailable"}</dd></div><div><dt>References returned in current lookup</dt><dd>{references ? `${references.works.length} of ${references.total ?? "unknown total"}` : "Unavailable"}</dd></div></dl><p className="profile-scope">Provider counts and observed indexed relationship rows are distinct measures. Returned records are capped by the current lookup limit of 24.</p>{relationshipError ? <p className="profile-empty">{relationshipError}</p> : null}</> : null}
       </section>

@@ -3570,3 +3570,20 @@ a {
 .observatory-details { flex-wrap: wrap; }
 .observatory-details article { flex: 1 1 320px; }
 @media (max-width: 700px) { .observatory-header { flex-direction: column; } .observatory-scope { flex-direction: column; gap: 8px; } }
+
+.citation-evidence-direction { margin: 24px 0; padding-top: 16px; border-top: 1px solid #dce2e8; }
+.citation-evidence-list > li { margin: 12px 0; padding: 12px; border: 1px solid #dce2e8; border-radius: 8px; overflow-wrap: anywhere; }
+.citation-evidence-list ul { margin-top: 8px; }
+.citation-source-coverage { margin-top: 18px; }
+.citation-source-coverage summary { cursor: pointer; font-weight: 650; }
+.citation-source-coverage article { margin: 14px 0; padding: 12px; background: #f7f8fa; border-radius: 8px; }
+.citation-source-coverage h4 { margin-bottom: 6px; }
+
+.paper-profile .profile-authors,
+.paper-profile .profile-venue,
+.paper-profile .profile-provenance,
+.paper-profile .profile-scope,
+.paper-profile .profile-empty,
+.paper-profile .profile-content dt,
+.paper-profile .profile-work-list span,
+.paper-profile .profile-timeline span { color: #4f5b53; }
