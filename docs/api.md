@@ -53,3 +53,14 @@ The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint whe
 - An empty context page means no display-permitted passages were returned for that scope; it does not mean that citation relationships are absent.
 - Passage and attribution strings are rendered as text by the web app. Intent and influential indicators remain provider observations and do not establish agreement or correctness.
 - The Worker route `GET /api/citation-contexts` returns an explicit unavailable source when no indexed API is configured; it does not infer contexts from abstracts or other text.
+
+## Corpus observatory
+
+`GET /api/v1/observatory?release_id=<published-release-id>`
+
+- Defaults to the latest published release. The response includes all published release choices with source, source release, retrieval time, and publication time.
+- Work counts and field completeness are scoped to provider identifiers attached to the selected release. Each field reports observed, missing, and scoped work counts; missing values are not presented as zero observations.
+- Year and publication-type coverage describe fields present on scoped works. Provider identifier counts and identity-resolution counts include only identifiers attached to the named release. Field-level provider attribution is reported as unavailable because the current schema does not store that provenance. Citation-source, unresolved-reference, and citation-context counts retain their distinct meanings; citation edges are provider observations and are not inferred from text similarity.
+- Validation counts, the publication quality report, and licensing notes are read from the published release manifest. Absent manifest values remain `null` in the downloadable report.
+- Embedding coverage reports unavailable because the current database has no versioned embedding store; it is not reported as zero.
+- The web app's Corpus observatory page exports the currently selected report as JSON. All figures describe the indexed release and do not estimate full literature coverage.

@@ -106,6 +106,23 @@
           "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
+    },
+    "/api/v1/observatory": {
+      "get": {
+        "tags": ["Research"],
+        "summary": "Get metrics for a published dataset release",
+        "parameters": [
+          { "name": "release_id", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 256, "description": "Published release ID; defaults to the latest published release." } }
+        ],
+        "responses": {
+          "200": { "description": "Release-scoped data quality and coverage report", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ObservatoryResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "description": "Published release was not found", "headers": { "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/Unavailable" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
     }
   },
   "components": {
@@ -121,6 +138,7 @@
       "RelationshipResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "works", "nextCursor"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": "integer" }, "works": { "type": "array", "items": { "$ref": "#/components/schemas/Work" } }, "nextCursor": { "type": ["string", "null"] } } },
       "CitationContext": { "type": "object", "required": ["citing_work_id", "cited_work_id", "provider", "context_text", "citation_intent", "influential", "source_release", "license_note", "retrieved_at"], "properties": { "citing_work_id": { "type": "string" }, "cited_work_id": { "type": "string" }, "provider": { "type": "string" }, "source_record_id": { "type": ["string", "null"] }, "context_text": { "type": ["string", "null"] }, "citation_intent": { "type": ["string", "null"] }, "influential": { "type": ["boolean", "null"] }, "source_release": { "type": ["string", "null"] }, "license_note": { "type": ["string", "null"] }, "retrieved_at": { "type": "string", "format": "date-time" } } },
       "CitationContextResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "contexts"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": "integer" }, "contexts": { "type": "array", "items": { "$ref": "#/components/schemas/CitationContext" } } } },
+      "ObservatoryResponse": { "type": "object", "required": ["generatedAt", "available", "releases"], "properties": { "generatedAt": { "type": "string", "format": "date-time" }, "available": { "type": "boolean" }, "reason": { "type": ["string", "null"] }, "release": { "type": "object" }, "releases": { "type": "array", "items": { "type": "object" } }, "counts": { "type": "object" }, "fieldCoverage": { "type": "array", "items": { "type": "object", "required": ["field", "observed", "missing", "scope"] } }, "byYear": { "type": "array", "items": { "type": "object" } }, "byPublicationType": { "type": "array", "items": { "type": "object" } }, "providerCoverage": { "type": "array", "items": { "type": "object" } }, "identityResolution": { "type": "array", "items": { "type": "object" } }, "validation": { "type": "object" }, "licensing": { "type": "object" }, "embeddings": { "type": "object", "required": ["status", "reason"] } } },
       "ApiError": { "type": "object", "required": ["error"], "properties": { "error": { "type": "string" } } }
     },
     "responses": {

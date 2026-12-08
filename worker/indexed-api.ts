@@ -119,3 +119,27 @@ export function fetchIndexedCitationContexts(
   url.searchParams.set("offset", String(offset));
   return requestJson<IndexedCitationContextResponse>(url.toString(), signal);
 }
+
+export interface IndexedObservatoryResponse {
+  generatedAt: string;
+  available: boolean;
+  reason?: string;
+  release?: { id: string; source: string; sourceRelease: string | null; retrievedAt: string; publishedAt: string | null };
+  releases: Array<{ id: string; source: string; sourceRelease: string | null; retrievedAt: string; publishedAt: string | null }>;
+  counts?: Record<string, number>;
+  fieldCoverage?: Array<{ field: string; observed: number; missing: number; scope: number }>;
+  byYear?: Array<{ value: string; works: number; fields: Record<string, number> }>;
+  byPublicationType?: Array<{ value: string; works: number; fields: Record<string, number> }>;
+  providerCoverage?: Array<{ provider: string | null; identifiers: number }>;
+  metadataProviderCoverage?: { status: string; reason: string };
+  identityResolution?: Array<{ status: string | null; identifiers: number }>;
+  validation?: Record<string, unknown>;
+  licensing?: Record<string, string | null>;
+  embeddings?: { status: string; reason: string };
+}
+
+export function fetchIndexedObservatory(apiBase: string, releaseId: string | null, signal: AbortSignal) {
+  const url = new URL("/api/v1/observatory", apiBase);
+  if (releaseId) url.searchParams.set("release_id", releaseId);
+  return requestJson<IndexedObservatoryResponse>(url.toString(), signal);
+}

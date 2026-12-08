@@ -245,3 +245,34 @@ test("keyboard users can skip to the workspace and activate a result", async ({
     }),
   ).toBeVisible();
 });
+
+test("corpus observatory labels release scope, missing metadata, and exports its report", async ({ page }) => {
+  await page.route("**/api/observatory**", async (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      generatedAt: "2026-12-08T00:00:00Z",
+      available: true,
+      release: { id: "release-1", source: "Fixture Provider", sourceRelease: "fixture-2026", retrievedAt: "2026-12-07T00:00:00Z", publishedAt: "2026-12-08T00:00:00Z" },
+      releases: [{ id: "release-1", source: "Fixture Provider", sourceRelease: "fixture-2026", retrievedAt: "2026-12-07T00:00:00Z", publishedAt: "2026-12-08T00:00:00Z" }],
+      counts: { works: 2, citationEdges: 0, unresolvedReferences: 0, citationContextObservations: 0 },
+      fieldCoverage: [{ field: "Abstract", observed: 1, missing: 1, scope: 2 }],
+      byYear: [], byPublicationType: [], providerCoverage: [{ provider: "Fixture Provider", identifiers: 2 }],
+      metadataProviderCoverage: { status: "unavailable", reason: "Field level source provenance is not stored." },
+      identityResolution: [{ status: "resolved", identifiers: 2 }],
+      validation: { recordsReceived: 2, recordsNormalized: 2, recordsQuarantined: 0, publishReport: { works_upserted: 2 } },
+      licensing: { dataLicense: "Fixture license", sourceRelease: "fixture-2026" },
+      embeddings: { status: "unavailable", reason: "No versioned embedding store." },
+    }),
+  }));
+  await page.goto("/observatory.html");
+  await expect(page.getByRole("heading", { name: "Corpus observatory" })).toBeVisible();
+  await expect(page.getByText("Counts describe this indexed release and do not estimate coverage of the full literature.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Abstract.*1.*1.*2/ })).toBeVisible();
+  await expect(page.getByText("Field level source provenance is not stored.")).toBeVisible();
+  await expectAccessible(page);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download quality report" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("evidencegraph-quality-release-1.json");
+});

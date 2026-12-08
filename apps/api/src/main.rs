@@ -329,6 +329,53 @@ struct CitationContextResponse {
     contexts: Vec<CitationContext>,
 }
 
+#[derive(Deserialize)]
+struct ObservatoryParams {
+    release_id: Option<String>,
+}
+
+#[derive(Serialize, FromRow, Clone)]
+struct ObservatoryRelease {
+    id: String,
+    source: String,
+    source_release: Option<String>,
+    retrieved_at: chrono::DateTime<chrono::Utc>,
+    published_at: Option<chrono::DateTime<chrono::Utc>>,
+    manifest: SqlJson<serde_json::Value>,
+}
+
+#[derive(FromRow)]
+struct ObservatoryCoverageRow {
+    work_count: i64,
+    doi: i64,
+    abstract_text: i64,
+    publication_year: i64,
+    work_type: i64,
+    venue: i64,
+    authors: i64,
+    topics: i64,
+    open_access: i64,
+    retracted: i64,
+}
+
+#[derive(FromRow)]
+struct ObservatoryDimensionRow {
+    value: String,
+    work_count: i64,
+    doi: i64,
+    abstract_text: i64,
+    publication_year: i64,
+    venue: i64,
+    authors: i64,
+    topics: i64,
+}
+
+#[derive(FromRow)]
+struct ObservatoryCountRow {
+    label: String,
+    count: i64,
+}
+
 #[derive(Serialize)]
 struct ApiError {
     error: String,
@@ -956,6 +1003,203 @@ async fn citation_contexts(
     .into_response()
 }
 
+async fn observatory(
+    State(state): State<AppState>,
+    params: Result<Query<ObservatoryParams>, QueryRejection>,
+) -> Response {
+    let Query(params) = match params {
+        Ok(params) => params,
+        Err(_) => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "Observatory query parameters are malformed.",
+            );
+        }
+    };
+    if params
+        .release_id
+        .as_ref()
+        .is_some_and(|id| id.is_empty() || id.len() > 256 || id.chars().any(char::is_control))
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "Release identifier must contain 1–256 bytes and no control characters.",
+        );
+    }
+    let Some(pool) = state.pool else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The research database is not connected. Release metrics are unavailable.",
+        );
+    };
+    let releases = match sqlx::query_as::<_, ObservatoryRelease>(
+        "SELECT id, source, source_release, retrieved_at, published_at, manifest FROM dataset_releases WHERE published_at IS NOT NULL ORDER BY published_at DESC",
+    ).fetch_all(&pool).await {
+        Ok(rows) => rows,
+        Err(_) => {
+            error!("observatory release lookup failed");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Release metrics could not be loaded.");
+        }
+    };
+    let release = match params.release_id {
+        Some(id) => match releases.iter().find(|item| item.id == id) {
+            Some(item) => item.clone(),
+            None => return api_error(StatusCode::NOT_FOUND, "The requested published release was not found."),
+        },
+        None => match releases.first() {
+            Some(item) => item.clone(),
+            None => return Json(serde_json::json!({"generatedAt": chrono::Utc::now().to_rfc3339(), "available": false, "reason": "No published dataset releases are available.", "releases": []})).into_response(),
+        },
+    };
+    let coverage = match sqlx::query_as::<_, ObservatoryCoverageRow>(r#"
+        WITH scoped AS (SELECT DISTINCT work_id FROM work_identifiers WHERE provider=$1 AND source_release=$2)
+        SELECT count(w.id)::bigint AS work_count,
+          count(*) FILTER (WHERE w.doi IS NOT NULL)::bigint AS doi,
+          count(*) FILTER (WHERE w.abstract_text IS NOT NULL)::bigint AS abstract_text,
+          count(*) FILTER (WHERE w.publication_year IS NOT NULL)::bigint AS publication_year,
+          count(*) FILTER (WHERE w.work_type IS NOT NULL)::bigint AS work_type,
+          count(*) FILTER (WHERE w.venue IS NOT NULL)::bigint AS venue,
+          count(*) FILTER (WHERE jsonb_array_length(w.authors)>0)::bigint AS authors,
+          count(*) FILTER (WHERE jsonb_array_length(w.topics)>0)::bigint AS topics,
+          count(*) FILTER (WHERE w.open_access IS NOT NULL)::bigint AS open_access,
+          count(*) FILTER (WHERE w.is_retracted IS NOT NULL)::bigint AS retracted
+        FROM scoped s JOIN works w ON w.id=s.work_id
+    "#).bind(&release.source).bind(&release.id).fetch_one(&pool).await {
+        Ok(row) => row,
+        Err(_) => {
+            error!("observatory field coverage lookup failed");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, "Release field coverage could not be loaded.");
+        }
+    };
+    let field_counts = [
+        ("DOI", coverage.doi),
+        ("Abstract", coverage.abstract_text),
+        ("Publication year", coverage.publication_year),
+        ("Publication type", coverage.work_type),
+        ("Venue", coverage.venue),
+        ("Authors", coverage.authors),
+        ("Topics", coverage.topics),
+        ("Open access status", coverage.open_access),
+        ("Retraction status", coverage.retracted),
+    ];
+    let fields: Vec<_> = field_counts.iter().map(|(field, observed)| serde_json::json!({
+        "field": field, "observed": observed, "missing": coverage.work_count-observed, "scope": coverage.work_count
+    })).collect();
+    let by_year = sqlx::query_as::<_, ObservatoryDimensionRow>(r#"
+        WITH scoped AS (SELECT DISTINCT work_id FROM work_identifiers WHERE provider=$1 AND source_release=$2)
+        SELECT COALESCE(w.publication_year::text,'Unknown') AS value, count(*)::bigint AS work_count,
+          count(*) FILTER (WHERE w.doi IS NOT NULL)::bigint AS doi,
+          count(*) FILTER (WHERE w.abstract_text IS NOT NULL)::bigint AS abstract_text,
+          count(*) FILTER (WHERE w.publication_year IS NOT NULL)::bigint AS publication_year,
+          count(*) FILTER (WHERE w.venue IS NOT NULL)::bigint AS venue,
+          count(*) FILTER (WHERE jsonb_array_length(w.authors)>0)::bigint AS authors,
+          count(*) FILTER (WHERE jsonb_array_length(w.topics)>0)::bigint AS topics
+        FROM scoped s JOIN works w ON w.id=s.work_id GROUP BY w.publication_year ORDER BY w.publication_year DESC NULLS LAST
+    "#).bind(&release.source).bind(&release.id).fetch_all(&pool).await;
+    let by_type = sqlx::query_as::<_, ObservatoryDimensionRow>(r#"
+        WITH scoped AS (SELECT DISTINCT work_id FROM work_identifiers WHERE provider=$1 AND source_release=$2)
+        SELECT COALESCE(w.work_type,'Unknown') AS value, count(*)::bigint AS work_count,
+          count(*) FILTER (WHERE w.doi IS NOT NULL)::bigint AS doi,
+          count(*) FILTER (WHERE w.abstract_text IS NOT NULL)::bigint AS abstract_text,
+          count(*) FILTER (WHERE w.publication_year IS NOT NULL)::bigint AS publication_year,
+          count(*) FILTER (WHERE w.venue IS NOT NULL)::bigint AS venue,
+          count(*) FILTER (WHERE jsonb_array_length(w.authors)>0)::bigint AS authors,
+          count(*) FILTER (WHERE jsonb_array_length(w.topics)>0)::bigint AS topics
+        FROM scoped s JOIN works w ON w.id=s.work_id GROUP BY w.work_type ORDER BY work_count DESC, value
+    "#).bind(&release.source).bind(&release.id).fetch_all(&pool).await;
+    let (by_year, by_type) = match (by_year, by_type) {
+        (Ok(years), Ok(types)) => (years, types),
+        _ => {
+            error!("observatory coverage dimension lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Release coverage dimensions could not be loaded.",
+            );
+        }
+    };
+    let providers = sqlx::query_as::<_, ObservatoryCountRow>(
+        r#"
+        SELECT provider AS label, count(*)::bigint AS count FROM work_identifiers
+        WHERE provider=$1 AND source_release=$2 GROUP BY provider ORDER BY provider
+    "#,
+    )
+    .bind(&release.source)
+    .bind(&release.id)
+    .fetch_all(&pool)
+    .await;
+    let statuses = sqlx::query_as::<_, ObservatoryCountRow>(r#"
+        SELECT resolution_status AS label, count(*)::bigint AS count FROM work_identifiers
+        WHERE provider=$1 AND source_release=$2 GROUP BY resolution_status ORDER BY resolution_status
+    "#).bind(&release.source).bind(&release.id).fetch_all(&pool).await;
+    let (providers, statuses) = match (providers, statuses) {
+        (Ok(providers), Ok(statuses)) => (providers, statuses),
+        _ => {
+            error!("observatory provenance lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Release provenance metrics could not be loaded.",
+            );
+        }
+    };
+    let edges = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM citation_sources WHERE provider=$1 AND source_release=$2",
+    )
+    .bind(&release.source)
+    .bind(&release.id)
+    .fetch_one(&pool)
+    .await;
+    let unresolved = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM unresolved_references WHERE provider=$1 AND source_release=$2",
+    )
+    .bind(&release.source)
+    .bind(&release.id)
+    .fetch_one(&pool)
+    .await;
+    let contexts = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM citation_contexts WHERE provider=$1 AND source_release=$2",
+    )
+    .bind(&release.source)
+    .bind(&release.id)
+    .fetch_one(&pool)
+    .await;
+    let (edges, unresolved, contexts) = match (edges, unresolved, contexts) {
+        (Ok(edges), Ok(unresolved), Ok(contexts)) => (edges, unresolved, contexts),
+        _ => {
+            error!("observatory relationship metric lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Release relationship metrics could not be loaded.",
+            );
+        }
+    };
+    let dimension_json = |rows: &[ObservatoryDimensionRow]| {
+        rows.iter().map(|row| serde_json::json!({
+        "value": row.value, "works": row.work_count,
+        "fields": {"doi": row.doi, "abstract": row.abstract_text, "publicationYear": row.publication_year,
+          "venue": row.venue, "authors": row.authors, "topics": row.topics}
+    })).collect::<Vec<_>>()
+    };
+    let manifest = release.manifest.0;
+    Json(serde_json::json!({
+        "generatedAt": chrono::Utc::now().to_rfc3339(), "available": true,
+        "release": {"id": release.id, "source": release.source, "sourceRelease": release.source_release,
+          "retrievedAt": release.retrieved_at, "publishedAt": release.published_at},
+        "releases": releases.iter().map(|item| serde_json::json!({"id": item.id, "source": item.source,
+          "sourceRelease": item.source_release, "retrievedAt": item.retrieved_at, "publishedAt": item.published_at})).collect::<Vec<_>>(),
+        "counts": {"works": coverage.work_count, "citationEdges": edges, "unresolvedReferences": unresolved,
+          "citationContextObservations": contexts},
+        "fieldCoverage": fields, "byYear": dimension_json(&by_year), "byPublicationType": dimension_json(&by_type),
+        "providerCoverage": providers.iter().map(|row| serde_json::json!({"provider": row.label,
+          "identifiers": row.count})).collect::<Vec<_>>(),
+        "metadataProviderCoverage": {"status": "unavailable", "reason": "Field-level provider provenance is not stored in the current schema."},
+        "identityResolution": statuses.iter().map(|row| serde_json::json!({"status": row.label, "identifiers": row.count})).collect::<Vec<_>>(),
+        "validation": {"recordsReceived": manifest.get("records_received"), "recordsNormalized": manifest.get("records_normalized"),
+          "recordsQuarantined": manifest.get("records_quarantined"), "publishReport": manifest.get("publish_report")},
+        "licensing": {"dataLicense": manifest.get("data_license"), "sourceRelease": release.source_release},
+        "embeddings": {"status": "unavailable", "reason": "The current database schema has no versioned embedding store."}
+    })).into_response()
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = dotenvy::dotenv();
@@ -1023,6 +1267,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/v1/works/{work_id}/citation-contexts",
             get(citation_contexts),
         )
+        .route("/api/v1/observatory", get(observatory))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(rate_limit))
@@ -1248,6 +1493,7 @@ mod tests {
             "/api/v1/search",
             "/api/v1/works/{work_id}/relationships",
             "/api/v1/works/{work_id}/citation-contexts",
+            "/api/v1/observatory",
         ] {
             assert!(
                 paths.get(path).and_then(|item| item.get("get")).is_some(),
