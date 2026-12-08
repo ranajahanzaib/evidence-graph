@@ -31,6 +31,15 @@ import { ResearchCharts, WorkDataTable } from "./research-charts";
 import { PaperProfile } from "./paper-profile";
 import { EntityProfile } from "./entity-profile";
 import {
+  appendSearchFilters,
+  describeSearchFilters,
+  defaultSearchFilters,
+  hasSearchFilters,
+  readSearchFilters,
+  validateSearchFilters,
+  type SearchFilters,
+} from "./search-filters";
+import {
   createExportArtifact,
   exportEdges,
   MAX_EXPORT_EDGES,
@@ -54,6 +63,9 @@ type Work = {
   venue: string | null;
   openAccess: boolean | null;
   retracted: boolean | null;
+  language?: string | null;
+  hasAbstract?: boolean | null;
+  hasFullText?: boolean | null;
   referencedWorks: string[];
   abstract: string | null;
 };
@@ -63,6 +75,8 @@ type SearchResponse = {
   retrievedAt: string;
   datasetReleaseId: string | null;
   total: number | null;
+  page?: number;
+  perPage?: number;
   works: Work[];
 };
 
@@ -121,11 +135,10 @@ const openAlexSourceUrl = (sourceId: string | undefined) => {
   }
 };
 
-async function fetchPublications(searchTerm: string): Promise<SearchResponse> {
-  const result = await fetch(
-    `/api/search?q=${encodeURIComponent(searchTerm)}&limit=24`,
-    { cache: "no-store" },
-  );
+async function fetchPublications(searchTerm: string, filters: SearchFilters): Promise<SearchResponse> {
+  const params = appendSearchFilters(new URLSearchParams({ q: searchTerm, limit: "24" }), filters);
+  params.set("page", String(filters.page));
+  const result = await fetch(`/api/search?${params}`, { cache: "no-store" });
   const body = await result.json();
   if (!result.ok) throw new Error(body.error ?? "Search failed.");
   return body as SearchResponse;
@@ -338,8 +351,7 @@ export default function Home() {
   const [showAbstract, setShowAbstract] = useState(false);
   const [dark, setDark] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
-  const [openAccessOnly, setOpenAccessOnly] = useState(false);
-  const [yearFrom, setYearFrom] = useState("");
+  const [searchFilters, setSearchFilters] = useState<SearchFilters>(defaultSearchFilters);
   const [notice, setNotice] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -357,15 +369,26 @@ export default function Home() {
   const selectedIsSearchResult = Boolean(
     response?.works.some((work) => work.id === selectedId),
   );
+  const pageWorks = useMemo(() => {
+    const works = [...(response?.works ?? [])];
+    if (searchFilters.sort === "title") {
+      works.sort((a, b) => a.title.localeCompare(b.title) * (searchFilters.sortDirection === "asc" ? 1 : -1));
+    }
+    return works;
+  }, [response, searchFilters.sort, searchFilters.sortDirection]);
+  const totalPages = response?.total === null || response?.total === undefined
+    ? null
+    : Math.max(1, Math.ceil(response.total / (response.perPage ?? 24)));
   const visibleWorks = useMemo(() => {
     if (!response) return [];
     return graphWorks.filter((work) => {
-      if (openAccessOnly && work.openAccess !== true) return false;
-      if (yearFrom && (work.year === null || work.year < Number(yearFrom)))
-        return false;
+      if (searchFilters.openAccess === "true" && work.openAccess !== true) return false;
+      if (searchFilters.openAccess === "false" && work.openAccess !== false) return false;
+      if (searchFilters.fromDate && (work.year === null || work.year < Number(searchFilters.fromDate.slice(0, 4)))) return false;
+      if (searchFilters.toDate && (work.year === null || work.year > Number(searchFilters.toDate.slice(0, 4)))) return false;
       return true;
     });
-  }, [response, graphWorks, openAccessOnly, yearFrom]);
+  }, [response, graphWorks, searchFilters.openAccess, searchFilters.fromDate, searchFilters.toDate]);
   const graphSources = [
     ...new Set(
       [response?.source, ...Object.values(expansionInfo).map((info) => info.source)].filter(
@@ -398,21 +421,47 @@ export default function Home() {
     );
   }, [response, selected, visibleWorks]);
 
-  const runSearch = async (searchTerm = query) => {
+  const writeSearchUrl = (searchTerm: string, filters: SearchFilters) => {
+    const params = appendSearchFilters(new URLSearchParams(), filters);
+    if (searchTerm) params.set("q", searchTerm);
+    const url = `${window.location.pathname}?${params.toString()}`;
+    window.history.pushState(null, "", url);
+  };
+
+  const runSearch = async (searchTerm = query, page = 1, filterOverride?: SearchFilters) => {
     const normalized = searchTerm.trim();
-    if (normalized.length < 2) {
+    const startingFilters = filterOverride ?? searchFilters;
+    const possibleDoi = normalized.replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+    const filters = {
+      ...startingFilters,
+      identifier: startingFilters.identifier || (/^10\.\d{4,9}\/[^\s?#,|]+$/i.test(possibleDoi) ? possibleDoi : ""),
+      page,
+    };
+    const validation = validateSearchFilters(filters);
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    if (normalized.length < 2 && !filters.identifier) {
       setError(
-        "Enter at least two characters to search the OpenAlex works index.",
+        "Enter at least two characters or provide a DOI.",
       );
       input.current?.focus();
       return;
     }
-    setQuery(normalized);
+    if (normalized.length > 240) {
+      setError("Search text must be 240 characters or fewer.");
+      input.current?.focus();
+      return;
+    }
+    const requestQuery = normalized || filters.identifier;
+    setQuery(requestQuery);
+    setSearchFilters(filters);
     setLoading(true);
     setError(null);
     setNotice(null);
     try {
-      const data = await fetchPublications(normalized);
+      const data = await fetchPublications(normalized, filters);
       setResponse(data);
       setExpandedWorks([]);
       setExpansionInfo({});
@@ -421,8 +470,7 @@ export default function Home() {
       setSelectedId(data.works[0]?.id ?? null);
       setComparisonIds([]);
       setShowAbstract(false);
-      setOpenAccessOnly(false);
-      setYearFrom("");
+      writeSearchUrl(normalized, filters);
     } catch (issue) {
       setError(
         issue instanceof Error
@@ -524,16 +572,24 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(initialSearch.current);
     const initialQuery = params.get("q")?.trim();
+    const initialFilters = readSearchFilters(params);
+    setSearchFilters(initialFilters);
     const requestedWork = params.get("work");
     const requestedComparison = params
       .getAll("compare")
       .slice(0, 4)
       .filter((id) => id.length > 0 && id.length <= 256 && !/[\u0000-\u001f\u007f]/.test(id));
     setComparisonIds(requestedComparison);
-    if (!initialQuery || initialQuery.length < 2) return;
-    setQuery(initialQuery);
+    if ((!initialQuery || initialQuery.length < 2) && !initialFilters.identifier) return;
+    const validation = validateSearchFilters(initialFilters);
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    const requestQuery = initialQuery ?? "";
+    setQuery(requestQuery || initialFilters.identifier);
     setLoading(true);
-    void fetchPublications(initialQuery)
+    void fetchPublications(requestQuery, initialFilters)
       .then((data) => {
         setResponse(data);
         const requested = data.works.find(
@@ -558,10 +614,7 @@ export default function Home() {
     retrievedAt: response?.retrievedAt ?? null,
     datasetReleaseId: response?.datasetReleaseId ?? null,
     graphScope: graphScopeLabel,
-    filters: [
-      openAccessOnly ? "Open access only" : null,
-      yearFrom ? `From year ${yearFrom}` : null,
-    ].filter(Boolean).join("; ") || "No filters",
+    filters: describeSearchFilters(searchFilters),
     selectedWorkId: selectedId,
   });
 
@@ -721,7 +774,10 @@ export default function Home() {
 
   const copyLink = async () => {
     if (!selected) return;
-    const link = `${window.location.origin}/?work=${encodeURIComponent(selected.id)}&q=${encodeURIComponent(query)}`;
+    const params = appendSearchFilters(new URLSearchParams(), searchFilters);
+    if (query) params.set("q", query);
+    params.set("work", selected.id);
+    const link = `${window.location.origin}/?${params.toString()}`;
     try {
       await navigator.clipboard.writeText(link);
       setNotice("Share link copied");
@@ -938,7 +994,7 @@ export default function Home() {
             {error && (
               <div className="inline-error" role="alert">
                 <span id="search-error">{error}</span>
-                {query.trim().length >= 2 && (
+                {(query.trim().length >= 2 || searchFilters.identifier.length > 0) && (
                   <button
                     type="button"
                     onClick={() => void runSearch()}
@@ -977,10 +1033,7 @@ export default function Home() {
                 source={response?.source ?? "Unavailable"}
                 retrievedAt={response?.retrievedAt ?? null}
                 datasetReleaseId={response?.datasetReleaseId ?? null}
-                filters={[
-                  openAccessOnly ? "Open access only" : null,
-                  yearFrom ? `From year ${yearFrom}` : null,
-                ].filter(Boolean).join("; ") || "No filters"}
+                filters={describeSearchFilters(searchFilters)}
                 renderNetwork={() => (
                   <>
                     <div className="graph-wrap">
@@ -1387,70 +1440,61 @@ export default function Home() {
                     : "Start with a question"}
                 </h2>
               </div>
-              {response && (
-                <div className="results-actions">
-                  <span>
-                    {response.total === null
-                      ? "Total unknown"
-                      : `${response.total.toLocaleString()} indexed matches`}
-                  </span>
-                  <button
-                    type="button"
-                    aria-expanded={showFilters}
-                    aria-label={
-                      showFilters
-                        ? "Hide result filters"
-                        : "Show result filters"
-                    }
-                    onClick={() => setShowFilters(!showFilters)}
-                  >
-                    <Filter size={14} />
-                    Filters
-                  </button>
-                </div>
-              )}
+              <div className="results-actions">
+                {response ? <span>{response.total === null ? "Total unknown" : `${response.total.toLocaleString()} ${response.source} matches`}</span> : null}
+                <button
+                  type="button"
+                  aria-expanded={showFilters}
+                  onClick={() => setShowFilters(!showFilters)}
+                >
+                  <Filter size={14} />
+                  {showFilters ? "Hide result filters" : "Show result filters"}{hasSearchFilters(searchFilters) ? " · active" : ""}
+                </button>
+              </div>
             </div>
-            {showFilters && response && (
-              <div className="filter-bar">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={openAccessOnly}
-                    onChange={(event) =>
-                      setOpenAccessOnly(event.target.checked)
-                    }
-                  />{" "}
-                  Open access only
-                </label>
-                <label>
-                  From year{" "}
-                  <input
-                    className="year-filter"
-                    type="number"
-                    min="1600"
-                    max={new Date().getFullYear()}
-                    value={yearFrom}
-                    onChange={(event) => setYearFrom(event.target.value)}
-                    placeholder="Any"
-                  />
-                </label>
-                <span>
-                  {visibleWorks.length} of {response.works.length} returned
-                  works
-                </span>
-                {(openAccessOnly || yearFrom) && (
-                  <button
-                    className="clear-filters"
-                    onClick={() => {
-                      setOpenAccessOnly(false);
-                      setYearFrom("");
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
+            {showFilters && (
+              <div className="publication-filter-panel" aria-label="Publication search filters">
+                <div className="publication-filter-grid">
+                  <label>DOI exact lookup<input value={searchFilters.identifier} onChange={(event) => setSearchFilters({ ...searchFilters, identifier: event.target.value })} placeholder="10.xxxx/example" /></label>
+                  <label>Author OpenAlex ID<input value={searchFilters.authorId} onChange={(event) => setSearchFilters({ ...searchFilters, authorId: event.target.value })} placeholder="A123…" /></label>
+                  <label>Venue OpenAlex ID<input value={searchFilters.venueId} onChange={(event) => setSearchFilters({ ...searchFilters, venueId: event.target.value })} placeholder="S123…" /></label>
+                  <label>Institution OpenAlex ID<input value={searchFilters.institutionId} onChange={(event) => setSearchFilters({ ...searchFilters, institutionId: event.target.value })} placeholder="I123…" /></label>
+                  <label>Topic OpenAlex ID<input value={searchFilters.topicId} onChange={(event) => setSearchFilters({ ...searchFilters, topicId: event.target.value })} placeholder="T123…" /></label>
+                  <label>Language code<input value={searchFilters.language} onChange={(event) => setSearchFilters({ ...searchFilters, language: event.target.value })} placeholder="en" maxLength={3} /></label>
+                  <label>Publication type<input value={searchFilters.publicationType} onChange={(event) => setSearchFilters({ ...searchFilters, publicationType: event.target.value })} placeholder="article" /></label>
+                  <label>From year<input type="number" min="1600" max={new Date().getFullYear()} value={searchFilters.fromDate ? searchFilters.fromDate.slice(0, 4) : ""} onChange={(event) => setSearchFilters({ ...searchFilters, fromDate: event.target.value ? `${event.target.value}-01-01` : "" })} placeholder="Any" /></label>
+                  <label>Published from date<input type="date" value={searchFilters.fromDate} onChange={(event) => setSearchFilters({ ...searchFilters, fromDate: event.target.value })} /></label>
+                  <label>Published through<input type="date" value={searchFilters.toDate} onChange={(event) => setSearchFilters({ ...searchFilters, toDate: event.target.value })} /></label>
+                  <label>Minimum citations<input type="number" min="0" max="2000000000" value={searchFilters.minCitations} onChange={(event) => setSearchFilters({ ...searchFilters, minCitations: event.target.value })} placeholder="Any" /></label>
+                  <label>Maximum citations<input type="number" min="0" max="2000000000" value={searchFilters.maxCitations} onChange={(event) => setSearchFilters({ ...searchFilters, maxCitations: event.target.value })} placeholder="Any" /></label>
+                  <label>Open access<select value={searchFilters.openAccess} onChange={(event) => setSearchFilters({ ...searchFilters, openAccess: event.target.value as SearchFilters["openAccess"] })}><option value="any">Any / unavailable</option><option value="true">Open access</option><option value="false">Not open access</option></select></label>
+                  <label>Abstract<select value={searchFilters.abstract} onChange={(event) => setSearchFilters({ ...searchFilters, abstract: event.target.value as SearchFilters["abstract"] })}><option value="any">Any / unavailable</option><option value="true">Available</option><option value="false">Unavailable</option></select></label>
+                  <label>Full text<select value={searchFilters.fullText} onChange={(event) => setSearchFilters({ ...searchFilters, fullText: event.target.value as SearchFilters["fullText"] })}><option value="any">Any / unavailable</option><option value="true">Available</option><option value="false">Unavailable</option></select></label>
+                  <label>Retraction status<select value={searchFilters.retracted} onChange={(event) => setSearchFilters({ ...searchFilters, retracted: event.target.value as SearchFilters["retracted"] })}><option value="any">Any / unavailable</option><option value="true">Marked retracted</option><option value="false">Not marked retracted</option></select></label>
+                  <label>Embedding availability<select disabled value="unavailable"><option value="unavailable">Unavailable from this source</option></select></label>
+                  <label>Source coverage<select disabled value="unavailable"><option value="unavailable">Unavailable from this source</option></select></label>
+                </div>
+                <p className="filter-availability-note">Embedding and source-coverage filters are not provided by this search source. They are shown as unavailable, not as zero or no coverage.</p>
+                <div className="publication-filter-actions">
+                  <span>{response ? `${visibleWorks.length} of ${graphWorks.length} returned works` : "Filters will be validated before search."}</span>
+                  <button type="button" className="clear-filters" onClick={() => setSearchFilters({ ...defaultSearchFilters, view: searchFilters.view })}>Clear filters</button>
+                  <button type="button" className="apply-filters" disabled={loading} onClick={() => void runSearch(query, 1, { ...searchFilters, page: 1 })}>Apply filters</button>
+                </div>
               </div>
             )}
+            {response && !loading && pageWorks.length ? (
+              <div className="search-results-toolbar" aria-label="Search result controls">
+                <label>Sort by<select value={searchFilters.sort} onChange={(event) => void runSearch(query, 1, { ...searchFilters, sort: event.target.value as SearchFilters["sort"], page: 1 })}><option value="relevance">Relevance</option><option value="date">Publication date</option><option value="citations">Citation count</option><option value="title">Title within page</option></select></label>
+                <button type="button" onClick={() => void runSearch(query, 1, { ...searchFilters, sortDirection: searchFilters.sortDirection === "desc" ? "asc" : "desc", page: 1 })}>{searchFilters.sortDirection === "desc" ? "Descending" : "Ascending"}</button>
+                <div className="search-view-toggle" role="group" aria-label="Search results layout">
+                  <button type="button" aria-pressed={searchFilters.view === "list"} onClick={() => { const next = { ...searchFilters, view: "list" as const }; setSearchFilters(next); writeSearchUrl(query, next); }}>List</button>
+                  <button type="button" aria-pressed={searchFilters.view === "table"} onClick={() => { const next = { ...searchFilters, view: "table" as const }; setSearchFilters(next); writeSearchUrl(query, next); }}>Compact table</button>
+                </div>
+              </div>
+            ) : null}
+            {response && !loading && pageWorks.length > 0 && response.total !== null && response.total > ((searchFilters.page - 1) * (response.perPage ?? 24) + pageWorks.length) && pageWorks.length < (response.perPage ?? 24) ? (
+              <p className="search-coverage-notice" role="status">The provider reports additional matching records beyond those returned on this page. Some results may be unavailable in the current source response.</p>
+            ) : null}
             {loading ? (
               <div className="loading-state" role="status" aria-live="polite">
                 <div className="loading-label">
@@ -1463,9 +1507,25 @@ export default function Home() {
                   <span />
                 </div>
               </div>
-            ) : response?.works.length && visibleWorks.length ? (
+            ) : pageWorks.length && searchFilters.view === "table" ? (
+              <div className="search-table-scroll">
+                <table className="search-results-table">
+                  <caption>{pageWorks.length} returned publications on page {searchFilters.page} of {totalPages ?? "an unknown number of pages"}</caption>
+                  <thead><tr>
+                    <th scope="col" aria-sort={searchFilters.sort === "title" ? searchFilters.sortDirection === "asc" ? "ascending" : "descending" : "none"}><button type="button" onClick={() => void runSearch(query, 1, { ...searchFilters, sort: "title", sortDirection: searchFilters.sort === "title" && searchFilters.sortDirection === "asc" ? "desc" : "asc", page: 1 })}>Title</button></th>
+                    <th scope="col" aria-sort={searchFilters.sort === "date" ? searchFilters.sortDirection === "asc" ? "ascending" : "descending" : "none"}><button type="button" onClick={() => void runSearch(query, 1, { ...searchFilters, sort: "date", sortDirection: searchFilters.sort === "date" && searchFilters.sortDirection === "asc" ? "desc" : "asc", page: 1 })}>Year</button></th>
+                    <th scope="col" aria-sort={searchFilters.sort === "citations" ? searchFilters.sortDirection === "asc" ? "ascending" : "descending" : "none"}><button type="button" onClick={() => void runSearch(query, 1, { ...searchFilters, sort: "citations", sortDirection: searchFilters.sort === "citations" && searchFilters.sortDirection === "asc" ? "desc" : "asc", page: 1 })}>Provider citations</button></th>
+                    <th scope="col">Type</th><th scope="col">Language</th><th scope="col">Authors</th><th scope="col">Venue</th><th scope="col">DOI</th><th scope="col">Abstract</th><th scope="col">Full text</th><th scope="col">Open access</th><th scope="col">Retraction</th>
+                  </tr></thead>
+                  <tbody>{pageWorks.map((work) => <tr key={work.id} className={selectedId === work.id ? "selected" : ""}>
+                    <th scope="row"><button type="button" aria-pressed={selectedId === work.id} onClick={() => setSelectedId(work.id)}>{work.title}</button></th>
+                    <td>{work.year ?? "Unavailable"}</td><td>{work.providerCitedByCount?.toLocaleString() ?? "Unavailable"}</td><td>{work.type?.replaceAll("_", " ") ?? "Unavailable"}</td><td>{work.language ?? "Unavailable"}</td><td>{work.authors.slice(0, 3).join(", ") || "Unavailable"}</td><td>{work.venue ?? "Unavailable"}</td><td>{work.doi ?? "Unavailable"}</td><td>{work.hasAbstract === true ? "Available" : work.hasAbstract === false ? "Unavailable" : "Unknown"}</td><td>{work.hasFullText === true ? "Available" : work.hasFullText === false ? "Unavailable" : "Unknown"}</td><td>{work.openAccess === true ? "Yes" : work.openAccess === false ? "No" : "Unknown"}</td><td>{work.retracted === true ? "Marked retracted" : work.retracted === false ? "Not marked" : "Unknown"}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            ) : pageWorks.length ? (
               <div className="result-list">
-                {visibleWorks.map((work, index) => (
+                {pageWorks.map((work, index) => (
                   <button
                     key={work.id}
                     type="button"
@@ -1491,6 +1551,8 @@ export default function Home() {
                       <small>
                         {work.year ?? "Year unavailable"} <i>·</i>{" "}
                         {work.type?.replaceAll("_", " ") ?? "Type unavailable"}
+                        {work.language ? ` · ${work.language}` : " · Language unavailable"}
+                        {work.retracted === true ? " · Marked retracted" : work.retracted === false ? " · Not marked retracted" : " · Retraction status unavailable"}
                         {work.doi ? (
                           <>
                             <i>·</i> DOI{" "}
@@ -1514,17 +1576,10 @@ export default function Home() {
                   </button>
                 ))}
               </div>
-            ) : response?.works.length ? (
-              <div className="empty-results" role="status">
-                <Filter size={20} />
-                <strong>No works match these filters</strong>
-                <p>Clear the filters or choose a broader year.</p>
-              </div>
             ) : response ? (
               <div className="empty-results" role="status">
                 <Search size={22} />
-                <strong>No matching publications</strong>
-                <p>Try a broader phrase, author name, or DOI.</p>
+                {response.total === 0 ? <><strong>No matching publications in this source scope</strong><p>{response.source} returned no matches. Broader source coverage may differ; unavailable fields are not treated as zero.</p></> : response.total !== null && response.total > 0 ? <><strong>The source reports matches, but returned no records on this page</strong><p>{response.source} reports {response.total.toLocaleString()} matching works. This page may reflect incomplete provider coverage.</p></> : <><strong>No publication records were returned</strong><p>The result total is unavailable, so no-match and incomplete coverage cannot be distinguished.</p></>}
               </div>
             ) : (
               <div className="welcome-state">
@@ -1551,6 +1606,14 @@ export default function Home() {
                 </button>
               </div>
             )}
+            {response && !loading ? (
+              <nav className="search-pagination" aria-label="Search result pages">
+                <button type="button" disabled={searchFilters.page <= 1} onClick={() => void runSearch(query, searchFilters.page - 1)}>Previous page</button>
+                <span>{totalPages ? `Page ${searchFilters.page} of ${totalPages}` : `Page ${searchFilters.page}; total pages unavailable`}</span>
+                <button type="button" disabled={searchFilters.page >= 200 || (totalPages !== null && searchFilters.page >= totalPages) || (totalPages === null && response.works.length < 24)} onClick={() => void runSearch(query, searchFilters.page + 1)}>Next page</button>
+              </nav>
+            ) : null}
+            {response && !loading && totalPages !== null && totalPages > 200 ? <p className="search-coverage-notice">This search is capped at 200 pages (4,800 returned work slots). Narrow filters to browse deeper matches.</p> : null}
             <div className="results-footnote">
               <span>
                 ¹ Citation totals are provider-reported. They are not the number
