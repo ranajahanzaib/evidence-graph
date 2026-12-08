@@ -23,8 +23,38 @@ jobs:
       - run: pnpm --filter web exec tsc --noEmit
       - run: pnpm --filter web exec tsc --project ../../worker/tsconfig.json
       - run: pnpm --filter web build
+
+  browser-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web build
       - run: pnpm --filter web exec playwright install --with-deps chromium
-      - run: pnpm --filter web test:a11y
+      - run: pnpm --filter web test:e2e
+
+  visual-regression:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web build
+      - run: pnpm --filter web exec playwright install chromium
+      - run: pnpm --filter web test:visual
 
   pipeline:
     runs-on: ubuntu-latest
@@ -36,6 +66,32 @@ jobs:
       - run: uv sync --project pipelines --locked --all-groups
       - run: uv run --project pipelines --locked pytest
       - run: uv run --project pipelines --locked ruff check pipelines/src pipelines/tests
+
+  database-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: evidencegraph
+          POSTGRES_PASSWORD: evidencegraph
+          POSTGRES_DB: evidencegraph_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U evidencegraph -d evidencegraph_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://evidencegraph:evidencegraph@localhost:5432/evidencegraph_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --project pipelines --locked --all-groups
+      - run: uv run --project pipelines --locked pytest -m integration -v
 
   api:
     runs-on: ubuntu-latest

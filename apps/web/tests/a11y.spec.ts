@@ -60,6 +60,7 @@ async function loadWorkspace(
     total: 0,
     contexts: [],
   },
+  searchWorks = works,
 ) {
   await page.route("**/api/search**", async (route) =>
     route.fulfill({
@@ -69,8 +70,8 @@ async function loadWorkspace(
         source: openAlexFixture.provenance.source,
         retrievedAt: openAlexFixture.provenance.retrievedAt,
         datasetReleaseId: null,
-        total: works.length,
-        works,
+        total: searchWorks.length,
+        works: searchWorks,
       }),
     }),
   );
@@ -92,7 +93,7 @@ async function loadWorkspace(
   await expect(
     page.getByRole("button", {
       name: /Attention Is All You Need/,
-    }),
+    }).first(),
   ).toBeVisible();
 }
 
@@ -312,4 +313,53 @@ test("publication profiles expose provider evidence, unresolved identifiers, and
   await page.getByText("Published source-release coverage").first().click();
   await expect(page.getByText("duplicateReferencesInSource: Not recorded by this release").first()).toBeVisible();
   await expectAccessible(page);
+});
+
+test("search sends a references expansion request for the selected work", async ({ page }) => {
+  const requestedUrls: string[] = [];
+  await page.route("**/api/relationships**", async (route) => {
+    requestedUrls.push(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: "EvidenceGraph indexed release",
+        retrievedAt: "2026-12-08T00:00:00Z",
+        datasetReleaseId: "fixture-release",
+        total: 1,
+        works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+      }),
+    });
+  });
+  await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  await page.getByRole("button", { name: /Expand references/ }).click();
+  await expect.poll(() => requestedUrls.length).toBe(1);
+  expect(requestedUrls).toHaveLength(1);
+  const requestedUrl = new URL(requestedUrls[0]);
+  expect(requestedUrl.searchParams.get("direction")).toBe("references");
+  expect(requestedUrl.searchParams.get("workId")).toBe(works[1].id);
+});
+
+test("comparison and graph export retain the selected works and provenance", async ({ page }) => {
+  await loadWorkspace(page);
+  const visualizations = page.getByRole("group", { name: "Research visualizations" });
+  await visualizations.getByRole("button", { name: "Compare works", exact: true }).click();
+  const comparisonChecks = page.getByRole("checkbox");
+  await comparisonChecks.nth(0).check();
+  await comparisonChecks.nth(1).check();
+  await expect(page.getByRole("region", { name: "Publication metadata comparison" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export JSON" })).toBeEnabled();
+
+  await page.getByText("Export results", { exact: true }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Graph JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("evidencegraph-graph.json");
+  const filePath = await download.path();
+  expect(filePath).not.toBeNull();
+  if (filePath) {
+    const exported = await readFile(filePath, "utf8");
+    expect(exported).toContain("provenance");
+    expect(exported).toContain("OpenAlex");
+  }
 });
