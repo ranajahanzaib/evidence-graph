@@ -180,6 +180,51 @@ async function search(request: Request, env: Env) {
   }
 }
 
+async function publication(request: Request, env: Env) {
+  const rawId = new URL(request.url).searchParams.get("id")?.trim() ?? "";
+  const id = workId(rawId);
+  const doi = rawId.replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+  if (!rawId || rawId.length > 256 || (!id && !/^10\.\d{4,9}\/[^\s?#]+$/i.test(doi))) {
+    return error("Provide an OpenAlex work ID or DOI.", 400);
+  }
+  const select =
+    "id,doi,title,publication_year,type,cited_by_count,authorships,topics,primary_location,open_access,is_retracted,referenced_works,abstract_inverted_index,ids,publication_date";
+  try {
+    const response = await fetchOpenAlex(
+      id
+        ? openAlexUrl(`/works/${id}`, env, { select })
+        : openAlexUrl("/works", env, {
+            filter: `doi:${doi.toLowerCase()}`,
+            per_page: "1",
+            select,
+          }),
+    );
+    if (response.status === 404) return error("No publication was found for this identifier.", 404);
+    if (response.status === 429) return error(openAlexRateLimitMessage(), 429);
+    if (!response.ok) return error(`OpenAlex could not load this publication (HTTP ${response.status}).`, 502);
+    const payload = (await response.json()) as (OpenAlexWork & {
+      ids?: Record<string, string | null>;
+      publication_date?: string | null;
+    }) & { results?: Array<OpenAlexWork & { ids?: Record<string, string | null>; publication_date?: string | null }> };
+    const work = id ? payload : payload.results?.[0];
+    if (!work) return error("No publication was found for this identifier.", 404);
+    return json({
+      source: "OpenAlex",
+      retrievedAt: new Date().toISOString(),
+      datasetReleaseId: null,
+      publication: {
+        ...mapWork(work),
+        publicationDate: work.publication_date ?? null,
+        identifiers: Object.entries(work.ids ?? {}).flatMap(([provider, value]) =>
+          value ? [{ provider, value }] : [],
+        ),
+      },
+    });
+  } catch {
+    return error("OpenAlex is unavailable right now. Please retry this publication.", 502);
+  }
+}
+
 async function relationships(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const rawWorkId = params.get("workId")?.trim() ?? "";
@@ -313,11 +358,18 @@ export default {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return search(request, env);
     }
+    if (url.pathname === "/api/work") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return publication(request, env);
+    }
     if (url.pathname === "/api/relationships") {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return relationships(request, env);
     }
     if (url.pathname.startsWith("/api/")) return error("Not found.", 404);
+    if (request.method === "GET" && /^\/paper\/[^/]+\/?$/.test(url.pathname)) {
+      return env.ASSETS.fetch(new Request(new URL("/", url), request));
+    }
     return env.ASSETS.fetch(request);
   },
 };
