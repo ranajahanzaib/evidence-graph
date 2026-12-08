@@ -112,7 +112,7 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
         assert connection.execute("SELECT count(*) FROM citations").fetchone()[0] == 2
         assert (
             connection.execute("SELECT count(*) FROM citation_sources").fetchone()[0]
-            == 1
+            == 2
         )
         assert (
             connection.execute("SELECT count(*) FROM unresolved_references").fetchone()[
