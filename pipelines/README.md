@@ -25,6 +25,9 @@ The complete artifact, resume, and database publication workflow is documented
 in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
 commands currently provided by the pipeline CLI.
 
+For reproducible subsets or incremental expansions, use a TOML profile with
+`openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
+
 ## Acquire and publish Semantic Scholar
 
 ```bash

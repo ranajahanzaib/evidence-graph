@@ -50,6 +50,51 @@ The CLI options and bounds are shown by:
 uv run --project pipelines evidencegraph-pipeline openalex-search --help
 ```
 
+## Reproducible dataset profiles
+
+Profiles describe a bounded, real OpenAlex selection in TOML. Start with the
+repository's `pipelines/profiles/development.toml` or define query text, topic
+IDs, publication years, OpenAlex seed IDs or seed DOIs, and a DOI-list file.
+Topic/year filters can be combined with search. DOI imports and citation
+neighborhoods retain the provider's work IDs; reference expansion adds works
+referenced by the selected seeds, while citing expansion selects works that
+reference those seeds. Those are explicit citation relationships from OpenAlex,
+not relationships inferred from text similarity.
+
+```bash
+make profile PROFILE=pipelines/profiles/development.toml OUTPUT=data/raw/research-sample
+make publish INPUT=data/raw/research-sample
+```
+
+The `max_records` setting bounds newly acquired records. Keep it at or below
+`per_page` for a one-page run without an API key; cursor pagination requires
+`OPENALEX_API_KEY`. `sample_seed` requests a reproducible OpenAlex sample for
+search or citing-work selections. Explicit DOI and seed selections are exact
+provider filters. Selection order follows profile fields: seeds, DOI imports,
+requested neighborhoods, then search/topic/year results; the record cap may
+stop later selections. DOI files use one DOI per line; blank lines and lines
+starting with `#` are ignored, and the file checksum is saved in the profile
+manifest.
+
+To add a new selection to an earlier complete OpenAlex release, use a distinct
+output directory and retain the parent artifact directory:
+
+```bash
+make profile PROFILE=pipelines/profiles/development.toml \
+  OUTPUT=data/raw/research-sample-expanded EXTEND_FROM=data/raw/research-sample
+```
+
+The child release verifies the parent's raw and normalized checksums, carries
+those artifacts forward, skips already-seen source IDs, and records the parent
+release identifier. It then writes the combined artifact set and manifest
+atomically. Keep each parent release directory available for later expansions.
+The manifest records the exact profile, DOI-list checksum when present, query
+plans, source IDs, retrieval times, per-file checksums, and the OpenAlex CC0
+data license note. Acquisition retains metadata and abstracts supplied by the
+API; it does not download full text. One API response page is held in memory at
+a time (at most 100 works); disk use depends on the returned metadata and
+abstract lengths, and no fixed storage estimate is assumed.
+
 ## Publish a completed release
 
 Publishing requires a reachable PostgreSQL database and a complete acquisition
