@@ -73,6 +73,40 @@ The two CLI commands are explicit, separate operations:
 uv run --project pipelines evidencegraph-pipeline publish-openalex --help
 ```
 
+## Acquire a bounded peS2o V3 selection
+
+The peS2o V3 adapter downloads one immutable, checksummed compressed shard,
+then processes records from that shard as a bounded source-order selection.
+The default selection is the first 100 records from shard 0:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline pes2o-v3 \
+  --output data/raw/pes2o-v3-sample --max-records 100
+```
+
+Each V3 shard is hundreds of megabytes or larger. `--max-records` bounds
+normalization work and output size; it does not reduce the compressed shard
+download. Choose another zero-based `--shard-index`, or pass `--start-record`
+to select a deterministic range within that shard. The adapter resolves the
+current repository revision once and records its immutable SHA in the manifest;
+pass `--revision <40-character-sha>` to repeat a selection against a known
+revision. If a download is interrupted, rerun the same command with
+`--resume`; the downloader continues from the local partial file and verifies
+the final size and SHA-256 before processing.
+
+The output retains the source shard plus `normalized.jsonl`,
+`quarantine.jsonl`, and `manifest.json`. Processing rejects source records over
+128 MiB; oversized or invalid records are quarantined with their source index
+and reason. The manifest distinguishes the
+dataset-level ODC-BY note from an individual document license. A missing
+per-document license remains explicitly unavailable. peS2o records contain
+text and metadata, not complete references; this acquisition does not create
+citation edges or publish text into the OpenAlex database.
+
+Use the command's `--help` for the full option list. The source schema and
+version can change; the adapter validates observed V3 fields and records the
+source repository revision and raw shard digest for each acquisition.
+
 Search and one-hop expansion are served by the Rust API after publication. See
 the [API guide](api.md) for route limits and the [data model](data-model.md) for
 record semantics.

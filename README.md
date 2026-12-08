@@ -16,7 +16,7 @@ Literature discovery tools frequently conflate **bibliometric counts** with **ob
 
 1. **Citation Counts vs. Citation Networks:** Provider-reported counts (such as OpenAlex `cited_by_count`) include papers outside the active search scope. EvidenceGraph clearly distinguishes global provider totals from directed citation edges confirmed among loaded works.
 2. **Textual Similarity vs. Citations:** Topic overlap and term vectors indicate semantic proximity, never a citation. EvidenceGraph visualizes TF-IDF term similarities and metadata co-occurrences as distinct layers that never become citation edges.
-3. **Reproducible Pipeline Provenance:** Scientific corpora require strict provenance. EvidenceGraph provides a Python pipeline that acquires OpenAlex data with cursor checkpointing, SHA-256 manifests, per-page Parquet artifacts, and transactional PostgreSQL publication with unresolved reference tracking.
+3. **Reproducible Pipeline Provenance:** Scientific corpora require strict provenance. EvidenceGraph provides a Python pipeline that acquires OpenAlex data with cursor checkpointing, SHA-256 manifests, per-page Parquet artifacts, and transactional PostgreSQL publication with unresolved reference tracking. An optional peS2o V3 adapter stores source text separately and does not infer citation relationships from it.
 4. **Resilient Local Architecture:** The Next.js workspace operates against live OpenAlex queries or a local Rust Axum API and PostgreSQL database, gracefully falling back when the database is unavailable.
 
 ---
@@ -97,7 +97,7 @@ flowchart LR
 | :----------- | :---------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
 | **Web**      | `apps/web`  | Next.js 16 (App Router), React 19, Sigma.js, Graphology, Tailwind CSS | Static-export graph workspace, visualization suite, filters, CSV export                        |
 | **API**      | `apps/api`  | Rust (stable), Axum, SQLx, Tokio, Tower                               | Indexed full-text search, bounded 1-hop relationship expansion, health/readiness endpoints     |
-| **Pipeline** | `pipelines` | Python 3.12+, uv, Typer, PyArrow, Pydantic, HTTPX                     | OpenAlex cursor acquisition, schema normalization, Parquet serialization, PostgreSQL publisher |
+| **Pipeline** | `pipelines` | Python 3.12+, uv, Typer, PyArrow, Pydantic, HTTPX, zstandard        | OpenAlex API acquisition and peS2o V3 text ingestion, provenance manifests, PostgreSQL publisher |
 | **Database** | `database`  | PostgreSQL, SQL migrations                                            | Canonical work records, provider IDs, citations, dataset releases, and unresolved references   |
 
 ---
