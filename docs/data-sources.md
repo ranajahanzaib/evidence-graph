@@ -10,7 +10,20 @@ OpenAlex data is released under CC0 according to [OpenAlex's data description](h
 
 ## peS2o V3
 
-peS2o V3 is not currently ingested. Its files are large compressed artifacts, and records distinguish S2ORC full text from S2AG title/abstract text. Any future integration requires a schema and licensing review. See the [peS2o V3 dataset card](https://huggingface.co/datasets/allenai/peS2o/tree/main/data/v3) and [dataset repository](https://github.com/allenai/peS2o).
+The optional `pes2o-v3` pipeline command reads the observed V3 JSON-lines
+records from one `.zst` train shard at a time. The record `source` distinguishes
+`pes2o/s2ag` title-and-abstract text from `pes2o/s2orc` full-text material; the
+adapter preserves the source ID, V3 variant, acquisition and creation dates,
+metadata, raw text, and repository revision. The source does not provide a
+complete reference list, so this integration creates no citation records.
+
+The Hugging Face dataset card declares ODC-BY at the dataset level. The V3
+records do not provide an individual document license field in the observed
+schema. The pipeline preserves a per-document license if a record supplies
+one; otherwise it records that the value was not provided. This dataset-level
+note does not replace source-specific rights review. The peS2o corpus is large:
+the selection command downloads and verifies a whole compressed shard before
+normalizing a bounded record selection. See the [peS2o V3 files](https://huggingface.co/datasets/allenai/peS2o/tree/main/data/v3), [dataset card](https://huggingface.co/datasets/allenai/peS2o), and [dataset repository](https://github.com/allenai/peS2o).
 
 ## Provenance
 

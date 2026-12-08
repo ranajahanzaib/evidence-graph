@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from evidencegraph_pipeline.openalex import ingest_openalex
+from evidencegraph_pipeline.pes2o import ingest_pes2o_v3
 from evidencegraph_pipeline.publishing import (
     publish_openalex_release,
     write_publish_report,
@@ -103,6 +104,55 @@ def publish_openalex(
     )
     console.print(table)
     console.print(f"Quality report: {report_path}")
+
+
+@app.command("pes2o-v3")
+def pes2o_v3(
+    output: Path = typer.Option(
+        Path("data/raw/pes2o-v3"),
+        "--output",
+        "-o",
+        help="New or resumable local acquisition directory.",
+    ),
+    max_records: int = typer.Option(
+        100, min=1, max=1_000_000, help="Maximum source-order records to normalize."
+    ),
+    shard_index: int = typer.Option(
+        0,
+        min=0,
+        help="Zero-based train shard number (one complete compressed shard is downloaded).",
+    ),
+    start_record: int = typer.Option(
+        0, min=0, help="Number of records to skip within the selected shard."
+    ),
+    revision: str | None = typer.Option(
+        None, help="Immutable 40-character dataset repository revision SHA."
+    ),
+    resume: bool = typer.Option(False, help="Resume a partial shard download."),
+) -> None:
+    try:
+        manifest = ingest_pes2o_v3(
+            output=output,
+            max_records=max_records,
+            shard_index=shard_index,
+            start_record=start_record,
+            revision=revision,
+            resume=resume,
+        )
+    except (httpx.HTTPError, ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Acquisition failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    table = Table(title="peS2o V3 acquisition")
+    table.add_column("Metric")
+    table.add_column("Value", justify="right")
+    table.add_row("Source records read", str(manifest["records_received"]))
+    table.add_row("Records normalized", str(manifest["records_normalized"]))
+    table.add_row("Records quarantined", str(manifest["records_quarantined"]))
+    table.add_row("Source revision", manifest["source_revision"][:12])
+    table.add_row("Complete", "yes" if manifest["complete"] else "no")
+    console.print(table)
+    console.print(f"Manifest: {output / 'manifest.json'}")
 
 
 def main() -> None:

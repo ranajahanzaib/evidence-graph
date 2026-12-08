@@ -1,6 +1,6 @@
-# OpenAlex data pipeline
+# Scholarly data pipeline
 
-The pipeline acquires OpenAlex Works API pages, validates and normalizes metadata, writes JSONL and Parquet artifacts, and publishes completed releases to PostgreSQL.
+The pipeline acquires OpenAlex Works API pages and optional peS2o V3 text shards, validates and normalizes provider records, and writes provenance-bearing local artifacts. Completed OpenAlex releases can be published to PostgreSQL. peS2o text remains a separate artifact and is not converted into citation edges.
 
 ## Install
 
@@ -24,3 +24,17 @@ Set `OPENALEX_API_KEY` in the environment for cursor pagination beyond the first
 The complete artifact, resume, and database publication workflow is documented
 in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
 commands currently provided by the pipeline CLI.
+
+## Acquire a bounded peS2o V3 selection
+
+```bash
+uv run --project pipelines evidencegraph-pipeline pes2o-v3 \
+  --output data/raw/pes2o-v3-sample --max-records 100
+```
+
+The adapter downloads and verifies one complete compressed shard, then
+normalizes only the requested source-order range. A single shard is hundreds
+of megabytes or larger; `--max-records` bounds processed records, not download
+size. Use `--resume` to continue an interrupted shard download. See the
+[peS2o ingestion guide](../docs/ingestion.md#acquire-a-bounded-pes2o-v3-selection)
+for provenance and license handling.
