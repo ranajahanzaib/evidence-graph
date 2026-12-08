@@ -16,6 +16,7 @@ from evidencegraph_pipeline.identity_resolution import resolve_identity_releases
 from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
 from evidencegraph_pipeline.openalex import ingest_openalex
 from evidencegraph_pipeline.openalex_profile import ingest_openalex_profile
+from evidencegraph_pipeline.openalex_snapshot import ingest_openalex_snapshot
 from evidencegraph_pipeline.pes2o import ingest_pes2o_v3
 from evidencegraph_pipeline.publishing import (
     publish_openalex_release,
@@ -109,6 +110,70 @@ def openalex_profile(
         console.print(f"[red]Acquisition failed:[/red] {error}")
         raise typer.Exit(code=1) from error
     console.print(f"OpenAlex profile records: {manifest['records_normalized']}")
+    console.print(f"Manifest: {output / 'manifest.json'}")
+
+
+@app.command("openalex-snapshot")
+def openalex_snapshot(
+    output: Path = typer.Option(Path("data/raw/openalex-snapshot"), "--output", "-o"),
+    manifest: Path | None = typer.Option(
+        None, "--manifest", exists=True, readable=True
+    ),
+    file_offset: int = typer.Option(
+        0, min=0, help="Zero-based offset in sorted works part files."
+    ),
+    max_files: int = typer.Option(1, min=1, max=10),
+    reference_file_offset: int = typer.Option(0, min=0),
+    max_reference_files: int = typer.Option(1, min=1, max=10),
+    max_records: int = typer.Option(100, min=1, max=100_000),
+    topic_id: list[str] = typer.Option(
+        [], "--topic-id", help="Repeat for OpenAlex topic IDs."
+    ),
+    discipline_id: list[str] = typer.Option(
+        [], "--discipline-id", help="Repeat for OpenAlex field IDs."
+    ),
+    from_year: int | None = typer.Option(None, min=1500, max=3000),
+    to_year: int | None = typer.Option(None, min=1500, max=3000),
+    seed_work: list[str] = typer.Option(
+        [],
+        "--seed-work",
+        help="Repeat for OpenAlex work IDs; includes one-hop citation neighbors in the selected snapshot parts.",
+    ),
+    sample_seed: int | None = typer.Option(None, min=0, max=2_147_483_647),
+    resume: bool = typer.Option(False),
+) -> None:
+    try:
+        report = asyncio.run(
+            ingest_openalex_snapshot(
+                output=output,
+                manifest_path=manifest,
+                file_offset=file_offset,
+                max_files=max_files,
+                reference_file_offset=reference_file_offset,
+                max_reference_files=max_reference_files,
+                max_records=max_records,
+                topic_ids=topic_id,
+                discipline_ids=discipline_id,
+                from_year=from_year,
+                to_year=to_year,
+                seed_works=seed_work,
+                sample_seed=sample_seed,
+                resume=resume,
+            )
+        )
+    except (
+        httpx.HTTPError,
+        ValueError,
+        TypeError,
+        FileExistsError,
+        OSError,
+        json.JSONDecodeError,
+    ) as error:
+        console.print(f"[red]Snapshot acquisition failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"OpenAlex snapshot works: {report['records_normalized']}; references observed: {report['references_observed']}; files downloaded: {len(report['source_files']['works'])} work, {len(report['source_files']['references'])} reference"
+    )
     console.print(f"Manifest: {output / 'manifest.json'}")
 
 

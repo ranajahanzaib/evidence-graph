@@ -61,10 +61,11 @@ def publish_openalex_release(input_dir: Path, database_url: str) -> dict[str, An
     if not manifest_path.is_file():
         raise FileNotFoundError(f"No acquisition manifest found at {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("source") != "OpenAlex Works API":
-        raise ValueError(
-            "The release manifest is not an OpenAlex Works API acquisition."
-        )
+    if manifest.get("source") not in (
+        "OpenAlex Works API",
+        "OpenAlex Works Snapshot JSONL",
+    ):
+        raise ValueError("The release manifest is not an OpenAlex works acquisition.")
     if not manifest.get("complete"):
         raise ValueError(
             "Only a completed acquisition can be published. Resume the acquisition first."

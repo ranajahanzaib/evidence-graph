@@ -1,14 +1,15 @@
 # OpenAlex ingestion and publication
 
-The pipeline acquires OpenAlex Works API pages, normalizes metadata, records
-validation failures, and publishes a completed acquisition to PostgreSQL. It
-does not download paper full text or acquire a complete OpenAlex snapshot.
+The pipeline acquires OpenAlex Works API pages or selected parts of the public
+OpenAlex snapshot, normalizes metadata, records validation failures, and
+publishes completed releases to PostgreSQL. It does not acquire a complete
+OpenAlex snapshot or download paper full text.
 
 ## Requirements
 
 - Python 3.12+ and `uv` (see the repository setup in
   [Getting started](getting-started.md)).
-- Network access to the OpenAlex API.
+- Network access to the OpenAlex API or public snapshot bucket.
 - `OPENALEX_API_KEY` for cursor pagination beyond the first page.
 - PostgreSQL and `DATABASE_URL` for publication. Acquisition alone does not
   require a database.
@@ -94,6 +95,69 @@ data license note. Acquisition retains metadata and abstracts supplied by the
 API; it does not download full text. One API response page is held in memory at
 a time (at most 100 works); disk use depends on the returned metadata and
 abstract lengths, and no fixed storage estimate is assumed.
+
+## Acquire a bounded OpenAlex snapshot subset
+
+The snapshot command reads the public JSON Lines manifest, then downloads only
+the configured range of compressed works parts and reference parts. It does
+not sync the whole snapshot; each entity is capped at ten files per run. The
+file range is sorted by URL and addressed by zero-based offsets, so the same
+release and options select the same inputs. The current manifest is fetched
+from the public bucket by default; pass `--manifest` to pin a saved release:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline openalex-snapshot \
+  --output data/raw/openalex-snapshot \
+  --file-offset 0 --max-files 1 \
+  --reference-file-offset 0 --max-reference-files 1 \
+  --max-records 1000 --topic-id T123 \
+  --discipline-id F12 --from-year 2018 --to-year 2025
+```
+
+Repeat `--topic-id`, `--discipline-id`, and `--seed-work` to include more than
+one value. A seed selection includes the seed and one-hop works found in the
+selected work and reference parts. The output manifest lists every selected
+source object, its byte count and SHA-256, the snapshot manifest checksum,
+selection options, retrieval times, and the CC0 source note. Work and reference
+records received and quarantined are reported separately. Snapshot reference
+records are joined to selected works as `referenced_source_ids`, so the normal
+OpenAlex publisher can publish observed edges and preserve unresolved targets.
+
+Each selected reference part and works part is an explicit coverage boundary.
+Reference partitions are not guaranteed to align with works partitions; the
+manifest reports which parts were inspected, and citation counts must not be
+interpreted as complete beyond those parts. The source part files are retained
+beside `normalized-000001.jsonl` for provenance. Invalid or oversized rows are
+counted as quarantined; no records outside the selected files are inferred.
+
+The `checkpoint.json` records the manifest checksum and exact selection.
+Downloads use ETag-aware HTTP range requests when interrupted. Completed part
+files are verified by SHA-256 before reuse. Transformation state is committed
+per source file in a temporary SQLite database; an interrupted run can be
+restarted with the identical options and `--resume`, which verifies already
+processed inputs and regenerates the normalized output atomically:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline openalex-snapshot \
+  --output data/raw/openalex-snapshot \
+  --file-offset 0 --max-files 1 \
+  --reference-file-offset 0 --max-reference-files 1 \
+  --max-records 1000 --topic-id T123 \
+  --discipline-id F12 --from-year 2018 --to-year 2025 --resume
+```
+
+`--sample-seed` chooses a deterministic hash-ranked sample within the selected
+source files. `--max-records` is capped at 100,000. Set `--seed-work` and the
+reference file range explicitly when building citation neighborhoods. Snapshot
+parts can contain up to hundreds of thousands of rows, so part selection is
+the primary control on network and disk use. Pass `--manifest` to use a saved
+snapshot manifest; its SHA-256 is recorded and must remain unchanged on resume.
+The upstream manifest and partition formats are documented in the
+[OpenAlex snapshot reference](https://help.openalex.org/access/snapshot/).
+
+To publish the subset, run `make publish INPUT=data/raw/openalex-snapshot`.
+The database release contains the selected works and citation evidence visible
+in the selected source parts; it does not represent complete snapshot coverage.
 
 ## Publish a completed release
 
