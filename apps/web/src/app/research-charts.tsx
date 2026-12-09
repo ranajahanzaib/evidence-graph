@@ -2130,6 +2130,8 @@ export function ResearchCharts({
   retrievedAt,
   datasetReleaseId,
   filters,
+  mode,
+  onModeChange,
 }: {
   works: ChartWork[];
   selectedId: string | null;
@@ -2145,8 +2147,9 @@ export function ResearchCharts({
   retrievedAt: string | null;
   datasetReleaseId: string | null;
   filters: string;
+  mode: ChartMode;
+  onModeChange: (mode: ChartMode) => void;
 }) {
-  const [mode, setMode] = useState<ChartMode>("network");
   const hasVenuePairs = useMemo(() => {
     const ids = new Set(works.map((work) => work.id));
     return works.some(
@@ -2179,7 +2182,7 @@ export function ResearchCharts({
             type="button"
             aria-pressed={mode === id}
             className={mode === id ? "chart-tab active" : "chart-tab"}
-            onClick={() => setMode(id)}
+            onClick={() => onModeChange(id)}
           >
             <Icon size={14} />
             {label}
