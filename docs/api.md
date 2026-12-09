@@ -26,7 +26,7 @@ receive `429` and `Retry-After`; a full bounded limiter returns `503`.
 - Optional metadata filters include `from_year`, `to_year`, `publication_type`, `open_access`, `has_abstract`, `has_full_text`, and `retracted`.
 - Query values are validated and bounded. The response identifies the retrieval time, active dataset release when available, and total matching works.
 - Keyword mode uses PostgreSQL full-text ranking over title and abstract. Semantic mode performs exact cosine retrieval in one compatible embedding space. Hybrid mode gets an HNSW candidate set, exactly reranks those candidates, and combines semantic and keyword ranks with reciprocal rank fusion using k=60.
-- Hybrid candidate search uses an increased HNSW search breadth and requests strict iterative scanning so selective metadata filters can continue past rejected candidates on supported vector-extension versions.
+- Hybrid candidate search uses the pinned 768-dimensional SPECTER2 vectors, increased HNSW search breadth, and strict iterative scanning so selective metadata filters can continue past rejected candidates on supported vector-extension versions.
 - The response identifies requested and used modes, fallback reasons, retrieval method, embedding-space ID, and per-work ranking evidence. Similarity and keyword scores are ranking signals, not calibrated probabilities.
 - `evaluate_approximate=true` is available only with hybrid mode. It runs an exact full scan and reports candidate `approximate_recall_at_k`; use this opt-in parameter for query-level evaluation, not routine traffic.
 - When the query encoder or a compatible vector space is unavailable, semantic and hybrid modes explicitly return keyword results with a fallback reason.

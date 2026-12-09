@@ -734,6 +734,7 @@ async fn embed_search_query(
         || vector.model_revision != "3447645e1def9117997203454fa4495937bfbd83"
         || vector.adapter_id != "allenai/specter2_adhoc_query"
         || vector.adapter_revision != "3f4448817028388648a74349ece07af4518ec5bd"
+        || vector.dimension != 768
         || vector.dimension != vector.embedding.len()
         || vector.embedding.is_empty()
         || vector.embedding.iter().any(|value| !value.is_finite())
@@ -788,7 +789,7 @@ async fn semantic_search(
     let candidate_limit = (limit * 8).clamp(100, 400);
     let semantic_candidates = if mode == SearchMode::Semantic {
         sqlx::query_as::<_, (String, f64)>(
-            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id, (1.0 - (embedding <=> $3::vector))::float8 AS similarity FROM matching ORDER BY embedding <=> $3::vector LIMIT $11",
+            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id, (1.0 - (embedding::vector(768) <=> $3::vector(768)))::float8 AS similarity FROM matching ORDER BY embedding::vector(768) <=> $3::vector(768) LIMIT $11",
         )
         .bind(&space.id)
         .bind(space.dimension)
@@ -806,7 +807,7 @@ async fn semantic_search(
         .map_err(|_| "Exact semantic retrieval failed.".to_owned())?
     } else {
         let approximate = sqlx::query_scalar::<_, String>(
-            "SELECT we.work_id FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10) ORDER BY we.embedding <=> $3::vector LIMIT $11",
+            "SELECT we.work_id FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10) ORDER BY we.embedding::vector(768) <=> $3::vector(768) LIMIT $11",
         )
         .bind(&space.id)
         .bind(space.dimension)
@@ -826,7 +827,7 @@ async fn semantic_search(
             Vec::new()
         } else {
             sqlx::query_as::<_, (String, f64)>(
-                "SELECT work_id, (1.0 - (embedding <=> $2::vector))::float8 AS similarity FROM work_embeddings WHERE embedding_space_id=$1 AND work_id=ANY($3::text[]) ORDER BY embedding <=> $2::vector LIMIT $4",
+                "SELECT work_id, (1.0 - (embedding::vector(768) <=> $2::vector(768)))::float8 AS similarity FROM work_embeddings WHERE embedding_space_id=$1 AND work_id=ANY($3::text[]) ORDER BY embedding::vector(768) <=> $2::vector(768) LIMIT $4",
             )
             .bind(&space.id)
             .bind(&vector)
@@ -844,7 +845,7 @@ async fn semantic_search(
         && params.evaluate_approximate == Some(true)
     {
         let exact_ids = sqlx::query_scalar::<_, String>(
-            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id FROM matching ORDER BY embedding <=> $3::vector LIMIT $11",
+            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id FROM matching ORDER BY embedding::vector(768) <=> $3::vector(768) LIMIT $11",
         )
         .bind(&space.id)
         .bind(space.dimension)
