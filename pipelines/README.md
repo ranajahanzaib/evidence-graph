@@ -65,6 +65,25 @@ uv run --project pipelines --extra embeddings evidencegraph-pipeline \
 Set `SPECTER2_QUERY_URL` for the API process. Compose can start both the indexed
 stack and the encoder with `make compose-semantic`.
 
+### Semantic atlas projections
+
+Generate a release-scoped, reproducible two-component PCA projection from one
+published embedding run:
+
+```bash
+DATABASE_URL=postgresql://... uv run --project pipelines \
+  evidencegraph-pipeline project-semantic-atlas --release-id RELEASE_ID \
+  --max-points 5000 --seed 42
+```
+
+Use `--embedding-space-id` to select a specific versioned model and adapter.
+The command deterministically samples by work ID and seed, centers the vectors,
+and records the source artifact digest, model/license metadata, preprocessing,
+NumPy version, component method, sample size, seed, projected count, and release
+coverage in PostgreSQL. It stores coordinates and is idempotent for the same
+source artifact and configuration. Use `make atlas RELEASE_ID=...` for the same
+workflow with values loaded from `.env`.
+
 For reproducible subsets or incremental expansions, use a TOML profile with
 `openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
 For bounded compressed snapshot selections, use `openalex-snapshot`; see the

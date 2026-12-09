@@ -152,6 +152,27 @@
           "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
+    },
+    "/api/v1/atlas": {
+      "get": {
+        "tags": ["Research"],
+        "summary": "Read a versioned semantic atlas projection",
+        "parameters": [
+          { "name": "projection_id", "in": "query", "required": false, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } },
+          { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "minLength": 2, "maxLength": 240 } },
+          { "name": "topic", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 160 } },
+          { "name": "from_year", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1000, "maximum": 3000 } },
+          { "name": "to_year", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1000, "maximum": 3000 } },
+          { "name": "publication_type", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 40 } },
+          { "name": "open_access", "in": "query", "required": false, "schema": { "type": "boolean" } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 5000, "default": 2000 } }
+        ],
+        "responses": {
+          "200": { "description": "Versioned projection, release coverage, and bounded points", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SemanticAtlasResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
     }
   },
   "components": {
@@ -172,6 +193,9 @@
       "CitationContextResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "total", "contexts"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"] }, "total": { "type": "integer" }, "contexts": { "type": "array", "items": { "$ref": "#/components/schemas/CitationContext" } } } },
       "ObservatoryResponse": { "type": "object", "required": ["generatedAt", "available", "releases"], "properties": { "generatedAt": { "type": "string", "format": "date-time" }, "available": { "type": "boolean" }, "reason": { "type": ["string", "null"] }, "release": { "type": "object" }, "releases": { "type": "array", "items": { "type": "object" } }, "counts": { "type": "object" }, "fieldCoverage": { "type": "array", "items": { "type": "object", "required": ["field", "observed", "missing", "scope"] } }, "byYear": { "type": "array", "items": { "type": "object" } }, "byPublicationType": { "type": "array", "items": { "type": "object" } }, "providerCoverage": { "type": "array", "items": { "type": "object" } }, "identityResolution": { "type": "array", "items": { "type": "object" } }, "validation": { "type": "object" }, "licensing": { "type": "object" }, "embeddings": { "type": "object", "required": ["status", "reason"] } } },
       "CitationEvidenceResponse": { "type": "object", "required": ["source", "retrievedAt", "datasetReleaseId", "workId", "direction", "total", "edges", "unresolvedTotal", "unresolvedReferences", "sourceCoverage"], "properties": { "source": { "type": "string" }, "retrievedAt": { "type": "string", "format": "date-time" }, "datasetReleaseId": { "type": ["string", "null"], "description": "Null because evidence can span multiple provider releases." }, "workId": { "type": "string" }, "direction": { "type": "string", "enum": ["references", "citations"] }, "total": { "type": "integer" }, "edges": { "type": "array", "items": { "type": "object", "required": ["citing_work_id", "cited_work_id", "evidence"] } }, "unresolvedTotal": { "type": ["integer", "null"], "description": "Null when direction is citations because unresolved IDs are attached to the citing works." }, "unresolvedReferences": { "type": "array", "items": { "type": "object" } }, "sourceCoverage": { "type": "array", "items": { "type": "object", "required": ["release_id", "source", "retrieved_at", "citation_edges", "unresolved_references", "report"] } } } },
+      "AtlasProjection": { "type": "object", "required": ["id", "datasetReleaseId", "embeddingSpaceId", "modelId", "modelRevision", "adapterId", "adapterRevision", "representation", "preprocessing", "dimension", "modelLicense", "method", "parameters", "generatedAt", "availableEmbeddings", "projectedEmbeddings", "releaseWorkCount", "missingEmbeddingCount", "coverage"], "properties": { "id": { "type": "string" }, "datasetReleaseId": { "type": "string" }, "embeddingSpaceId": { "type": "string" }, "modelId": { "type": "string" }, "modelRevision": { "type": "string" }, "adapterId": { "type": "string" }, "adapterRevision": { "type": "string" }, "representation": { "type": "string" }, "preprocessing": { "type": "object" }, "dimension": { "type": "integer" }, "modelLicense": { "type": "string" }, "method": { "type": "string", "const": "pca" }, "parameters": { "type": "object" }, "generatedAt": { "type": "string", "format": "date-time" }, "availableEmbeddings": { "type": "integer" }, "projectedEmbeddings": { "type": "integer" }, "releaseWorkCount": { "type": ["integer", "null"] }, "missingEmbeddingCount": { "type": ["integer", "null"] }, "coverage": { "type": ["number", "null"] } } },
+      "AtlasPoint": { "type": "object", "required": ["workId", "title", "doi", "year", "type", "sourceTopics", "x", "y"], "properties": { "workId": { "type": "string" }, "title": { "type": "string" }, "doi": { "type": ["string", "null"] }, "year": { "type": ["integer", "null"] }, "type": { "type": ["string", "null"] }, "sourceTopics": { "type": "array", "items": { "type": "string" } }, "x": { "type": "number" }, "y": { "type": "number" } } },
+      "SemanticAtlasResponse": { "type": "object", "required": ["available", "projections"], "properties": { "available": { "type": "boolean" }, "reason": { "type": "string" }, "generatedAt": { "type": "string", "format": "date-time" }, "projection": { "$ref": "#/components/schemas/AtlasProjection" }, "projections": { "type": "array", "items": { "$ref": "#/components/schemas/AtlasProjection" } }, "sourceTopics": { "type": "array", "items": { "type": "string" } }, "returnedPoints": { "type": "integer" }, "points": { "type": "array", "items": { "$ref": "#/components/schemas/AtlasPoint" } } } },
       "ApiError": { "type": "object", "required": ["error"], "properties": { "error": { "type": "string" } } }
     },
     "responses": {

@@ -477,6 +477,51 @@ struct ObservatoryParams {
     release_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct SemanticAtlasParams {
+    projection_id: Option<String>,
+    q: Option<String>,
+    topic: Option<String>,
+    from_year: Option<i32>,
+    to_year: Option<i32>,
+    publication_type: Option<String>,
+    open_access: Option<bool>,
+    limit: Option<i64>,
+}
+
+#[derive(FromRow)]
+struct SemanticAtlasProjectionRow {
+    id: String,
+    dataset_release_id: String,
+    embedding_space_id: String,
+    method: String,
+    parameters: SqlJson<serde_json::Value>,
+    available_embeddings: i64,
+    projected_embeddings: i64,
+    release_work_count: Option<i64>,
+    generated_at: chrono::DateTime<chrono::Utc>,
+    model_id: String,
+    model_revision: String,
+    adapter_id: String,
+    adapter_revision: String,
+    representation: String,
+    preprocessing: SqlJson<serde_json::Value>,
+    dimension: i32,
+    model_license: String,
+}
+
+#[derive(FromRow)]
+struct SemanticAtlasPointRow {
+    work_id: String,
+    title: String,
+    doi: Option<String>,
+    publication_year: Option<i32>,
+    work_type: Option<String>,
+    topics: SqlJson<Vec<String>>,
+    x: f64,
+    y: f64,
+}
+
 #[derive(Serialize, FromRow, Clone)]
 struct ObservatoryRelease {
     id: String,
@@ -1992,7 +2037,199 @@ async fn observatory(
         "validation": {"recordsReceived": manifest.get("records_received"), "recordsNormalized": manifest.get("records_normalized"),
           "recordsQuarantined": manifest.get("records_quarantined"), "publishReport": manifest.get("publish_report")},
         "licensing": {"dataLicense": manifest.get("data_license"), "sourceRelease": release.source_release},
-        "embeddings": {"status": "unavailable", "reason": "The current database schema has no versioned embedding store."}
+        "embeddings": {"status": "schema available", "reason": "Versioned embedding records and generation metadata are stored when published."}
+    })).into_response()
+}
+
+async fn semantic_atlas(
+    State(state): State<AppState>,
+    params: Result<Query<SemanticAtlasParams>, QueryRejection>,
+) -> Response {
+    let Query(mut params) = match params {
+        Ok(params) => params,
+        Err(_) => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "Atlas query parameters are malformed.",
+            );
+        }
+    };
+    if let Some(publication_type) = &mut params.publication_type {
+        *publication_type = publication_type.to_ascii_lowercase();
+    }
+    let query = params.q.as_deref().unwrap_or("").trim();
+    if (!query.is_empty() && !(2..=240).contains(&query.chars().count()))
+        || params.topic.as_ref().is_some_and(|topic| {
+            topic.trim().is_empty() || topic.len() > 160 || topic.chars().any(char::is_control)
+        })
+        || params.publication_type.as_ref().is_some_and(|value| {
+            value.is_empty()
+                || value.len() > 40
+                || !value
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || "_-".contains(ch))
+        })
+        || [params.from_year, params.to_year]
+            .into_iter()
+            .flatten()
+            .any(|year| !(1000..=3000).contains(&year))
+        || params
+            .from_year
+            .zip(params.to_year)
+            .is_some_and(|(from, to)| from > to)
+        || !(1..=5000).contains(&params.limit.unwrap_or(2000))
+        || params.projection_id.as_ref().is_some_and(|id| {
+            id.len() != 64
+                || !id
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ('a'..='f').contains(&ch))
+        })
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "Atlas filters and limits must use supported bounded values.",
+        );
+    }
+    let Some(pool) = state.pool.as_ref() else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The research database is not connected. The semantic atlas is unavailable.",
+        );
+    };
+    let projections = sqlx::query_as::<_, SemanticAtlasProjectionRow>(
+        r#"SELECT DISTINCT ON (p.dataset_release_id, p.embedding_space_id)
+                  p.id, p.dataset_release_id, p.embedding_space_id, p.method, p.parameters,
+                  p.available_embeddings, p.projected_embeddings, p.release_work_count,
+                  p.generated_at, es.model_id, es.model_revision, es.adapter_id,
+                  es.adapter_revision, es.representation, es.preprocessing,
+                  es.dimension, es.model_license
+           FROM semantic_atlas_projections p
+           JOIN embedding_spaces es ON es.id=p.embedding_space_id
+           ORDER BY p.dataset_release_id, p.embedding_space_id, p.generated_at DESC
+           LIMIT 100"#,
+    )
+    .fetch_all(pool)
+    .await;
+    let projections = match projections {
+        Ok(rows) => rows,
+        Err(_) => {
+            error!("semantic atlas projection lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Atlas projection metadata could not be loaded.",
+            );
+        }
+    };
+    let selected = if let Some(projection_id) = params.projection_id.as_deref() {
+        projections.iter().find(|row| row.id == projection_id)
+    } else {
+        projections.iter().max_by_key(|row| row.generated_at)
+    };
+    let Some(selected) = selected else {
+        return Json(serde_json::json!({
+            "available": false,
+            "reason": "No semantic atlas projection has been generated for the indexed releases.",
+            "projections": [],
+            "generatedAt": chrono::Utc::now().to_rfc3339()
+        }))
+        .into_response();
+    };
+    let source_topics = sqlx::query_scalar::<_, String>(
+        r#"SELECT DISTINCT topic.value
+           FROM semantic_atlas_points p
+           JOIN works w ON w.id=p.work_id
+           CROSS JOIN LATERAL jsonb_array_elements_text(w.topics) AS topic(value)
+           WHERE p.projection_id=$1
+           ORDER BY topic.value LIMIT 300"#,
+    )
+    .bind(&selected.id)
+    .fetch_all(pool)
+    .await;
+    let source_topics = match source_topics {
+        Ok(topics) => topics,
+        Err(_) => {
+            error!("semantic atlas topic lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Atlas topic filters could not be loaded.",
+            );
+        }
+    };
+    let limit = params.limit.unwrap_or(2000);
+    let points = sqlx::query_as::<_, SemanticAtlasPointRow>(
+        r#"SELECT w.id AS work_id, w.title, w.doi, w.publication_year,
+                  w.work_type, w.topics, p.x, p.y
+           FROM semantic_atlas_points p JOIN works w ON w.id=p.work_id
+           WHERE p.projection_id=$1
+             AND ($2::text IS NULL OR w.search_document @@ plainto_tsquery('simple', $2))
+             AND ($3::text IS NULL OR w.topics @> jsonb_build_array($3::text))
+             AND ($4::integer IS NULL OR w.publication_year >= $4)
+             AND ($5::integer IS NULL OR w.publication_year <= $5)
+             AND ($6::text IS NULL OR w.work_type = $6)
+             AND ($7::boolean IS NULL OR w.open_access = $7)
+           ORDER BY w.publication_year DESC NULLS LAST, w.id LIMIT $8"#,
+    )
+    .bind(&selected.id)
+    .bind((!query.is_empty()).then_some(query))
+    .bind(params.topic.as_deref())
+    .bind(params.from_year)
+    .bind(params.to_year)
+    .bind(&params.publication_type)
+    .bind(params.open_access)
+    .bind(limit)
+    .fetch_all(pool)
+    .await;
+    let points = match points {
+        Ok(rows) => rows,
+        Err(_) => {
+            error!("semantic atlas points lookup failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Atlas points could not be loaded.",
+            );
+        }
+    };
+    let projection_summary = |row: &SemanticAtlasProjectionRow| {
+        serde_json::json!({
+            "id": row.id,
+            "datasetReleaseId": row.dataset_release_id,
+            "embeddingSpaceId": row.embedding_space_id,
+            "modelId": row.model_id,
+            "modelRevision": row.model_revision,
+            "adapterId": row.adapter_id,
+            "adapterRevision": row.adapter_revision,
+            "representation": row.representation,
+            "preprocessing": row.preprocessing.0,
+            "dimension": row.dimension,
+            "modelLicense": row.model_license,
+            "method": row.method,
+            "parameters": row.parameters.0,
+            "generatedAt": row.generated_at,
+            "availableEmbeddings": row.available_embeddings,
+            "projectedEmbeddings": row.projected_embeddings,
+            "releaseWorkCount": row.release_work_count,
+            "missingEmbeddingCount": row.release_work_count.map(|count| (count - row.available_embeddings).max(0)),
+            "coverage": row.release_work_count.map(|count| if count > 0 { row.projected_embeddings as f64 / count as f64 } else { 0.0 })
+        })
+    };
+    Json(serde_json::json!({
+        "available": true,
+        "generatedAt": chrono::Utc::now().to_rfc3339(),
+        "projection": projection_summary(selected),
+        "projections": projections.iter().map(projection_summary).collect::<Vec<_>>(),
+        "sourceTopics": source_topics,
+        "returnedPoints": points.len(),
+        "filters": {"query": query, "topic": params.topic, "fromYear": params.from_year, "toYear": params.to_year, "publicationType": params.publication_type, "openAccess": params.open_access},
+        "points": points.into_iter().map(|point| serde_json::json!({
+            "workId": point.work_id,
+            "title": point.title,
+            "doi": point.doi,
+            "year": point.publication_year,
+            "type": point.work_type,
+            "sourceTopics": point.topics.0,
+            "x": point.x,
+            "y": point.y
+        })).collect::<Vec<_>>()
     })).into_response()
 }
 
@@ -2074,6 +2311,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(citation_evidence),
         )
         .route("/api/v1/observatory", get(observatory))
+        .route("/api/v1/atlas", get(semantic_atlas))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(rate_limit))
@@ -2338,6 +2576,7 @@ mod tests {
             "/api/v1/works/{work_id}/citation-contexts",
             "/api/v1/works/{work_id}/citation-evidence",
             "/api/v1/observatory",
+            "/api/v1/atlas",
         ] {
             assert!(
                 paths.get(path).and_then(|item| item.get("get")).is_some(),

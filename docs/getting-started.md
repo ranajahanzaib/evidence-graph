@@ -75,6 +75,16 @@ call the API with `mode=hybrid&evaluate_approximate=true`. The response reports
 candidate recall@K for that query. This opt-in path performs an exact full scan
 and is intended for evaluation, not routine search traffic.
 
+To create an interactive projection for a release with published embeddings,
+run `make atlas RELEASE_ID=<release-id>` after setting `DATABASE_URL`. The
+pipeline stores a deterministic PCA projection and records the selected
+embedding space, source artifact digest, model and adapter revisions,
+preprocessing, license, software version, sample seed, and point coverage. Open
+`/atlas` to inspect projection versions, filter points, search works, and open
+their publication profiles and observed citation neighborhoods. The view
+shows source-assigned topics as topic labels; it does not present them as
+algorithmic clusters. Missing embeddings and sample limits remain visible.
+
 ## Acquire and publish OpenAlex records
 
 For API limits, output artifacts, resume behavior, and publication steps, see
@@ -113,7 +123,7 @@ runtime, batches, and preprocessing are recorded in each artifact manifest.
 Resource requirements for larger indexed datasets and vector workloads remain
 unknown because they have not been measured.
 
-Current Make targets are `setup`, `dev`, `api`, `migrate`, `ingest`, `publish`,
+Current Make targets are `setup`, `dev`, `api`, `migrate`, `ingest`, `publish`, `atlas`,
 `lint`, `typecheck`, `test`, `format`, `build`, `compose-up`,
 `compose-indexed`, `compose-semantic`, `compose-down`, and `clean`. `clean`
 removes generated web and Rust build output. It does not delete acquisition data

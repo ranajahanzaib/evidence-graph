@@ -1248,6 +1248,7 @@ export default function Home() {
             <strong>Citation explorer</strong>
           </div>
           <div className="top-actions">
+            <a className="atlas-nav-link" href="/atlas">Semantic atlas</a>
             <div className="source-status">
               <span className="status-pulse" />
               OpenAlex source

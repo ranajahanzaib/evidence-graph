@@ -33,6 +33,7 @@ Literature discovery tools frequently conflate **bibliometric counts** with **ob
   - **Author · Topic · Venue:** Co-occurrence flows illustrating cross-disciplinary connections.
   - **Text Map:** 2D principal axis projection of title and abstract TF-IDF vectors with a cosine similarity threshold slider.
   - **Citations:** Distribution histogram of provider-reported citation frequencies.
+- **Semantic Atlas:** Inspect a reproducible PCA projection of versioned embeddings with release coverage, source-topic filters, and links to publication and observed citation profiles.
 - **Bounded Neighborhood Expansion:** Expand direct references or citing works 24 records at a time with live API pagination.
 - **Work Inspector:** Inspect abstract, publication metadata, DOI, open-access status, retraction flags, and linked papers in the current graph.
 - **Filters & Data Export:** Filter visible works by open-access status and minimum publication year. Export filtered results to CSV or copy deep-linked search URLs.

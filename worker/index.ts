@@ -1,6 +1,7 @@
 import {
   fetchIndexedCitationContexts,
   fetchIndexedCitationEvidence,
+  fetchIndexedAtlas,
   fetchIndexedObservatory,
   fetchIndexedRelationships,
   fetchIndexedSearch,
@@ -587,6 +588,39 @@ async function observatory(request: Request, env: Env) {
   }
 }
 
+async function atlas(request: Request, env: Env) {
+  const params = new URL(request.url).searchParams;
+  const projectionId = params.get("projection_id") ?? "";
+  const query = params.get("q")?.trim() ?? "";
+  const topic = params.get("topic")?.trim() ?? "";
+  const fromYear = params.get("from_year") ?? "";
+  const toYear = params.get("to_year") ?? "";
+  const publicationType = params.get("publication_type") ?? "";
+  const openAccess = params.get("open_access") ?? "";
+  const limit = Number(params.get("limit") ?? 2000);
+  const year = (value: string) => value === "" || (/^\d{4}$/.test(value) && Number(value) >= 1000 && Number(value) <= 3000);
+  if (
+    (projectionId && !/^[a-f0-9]{64}$/i.test(projectionId)) ||
+    (query && (query.length < 2 || query.length > 240)) ||
+    (topic.length > 160 || /[\u0000-\u001f\u007f]/.test(topic)) ||
+    !year(fromYear) || !year(toYear) ||
+    (fromYear && toYear && fromYear > toYear) ||
+    (publicationType && !/^[a-z][a-z0-9_-]{0,39}$/i.test(publicationType)) ||
+    !["", "true", "false"].includes(openAccess) ||
+    !Number.isInteger(limit) || limit < 1 || limit > 5000
+  ) {
+    return error("Atlas filters and limits must use supported bounded values.", 400);
+  }
+  const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
+  if (!apiBase) return json({ available: false, reason: "The indexed dataset service is not configured.", projections: [] });
+  try {
+    const result = await fetchIndexedAtlas(apiBase, params, AbortSignal.timeout(12_000));
+    return json(result.data, 200, result.requestId);
+  } catch {
+    return error("Semantic atlas data is unavailable from the indexed source. Retry later.", 503);
+  }
+}
+
 async function citationEvidence(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const workId = params.get("workId")?.trim() ?? "";
@@ -665,6 +699,10 @@ export default {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return observatory(request, env);
     }
+    if (url.pathname === "/api/atlas") {
+      if (request.method !== "GET") return error("Method not allowed.", 405);
+      return atlas(request, env);
+    }
     if (url.pathname === "/api/citation-evidence") {
       if (request.method !== "GET") return error("Method not allowed.", 405);
       return citationEvidence(request, env);
@@ -679,6 +717,9 @@ export default {
     }
     if (request.method === "GET" && /^\/(author|institution|topic)\/[^/]+\/?$/.test(url.pathname)) {
       return env.ASSETS.fetch(new Request(new URL("/", url), request));
+    }
+    if (request.method === "GET" && /^\/atlas\/?$/.test(url.pathname)) {
+      return env.ASSETS.fetch(new Request(new URL("/atlas.html", url), request));
     }
     return env.ASSETS.fetch(request);
   },

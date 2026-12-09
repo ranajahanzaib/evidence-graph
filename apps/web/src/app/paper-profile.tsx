@@ -1,7 +1,7 @@
 /* eslint @next/next/no-html-link-for-pages: "off" -- profiles are served by Worker fallback routes in the static export. */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 type ProfileWork = {
   id: string;
@@ -58,6 +58,16 @@ type ProfileResponse = {
 const tabs = ["Overview", "References", "Citing works", "Citation evidence", "Timeline", "Metrics"] as const;
 type Tab = (typeof tabs)[number];
 
+function subscribeToTabUrl(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function requestedTabFromUrl(): Tab | null {
+  const value = new URLSearchParams(window.location.search).get("tab");
+  return value && tabs.includes(value as Tab) ? (value as Tab) : null;
+}
+
 function publicationDate(value: string | null) {
   if (!value) return "Date unavailable";
   const timestamp = Date.parse(`${value}T00:00:00Z`);
@@ -101,7 +111,9 @@ export function PaperProfile({ identifier }: { identifier: string }) {
   const [citations, setCitations] = useState<RelationshipResponse | null>(null);
   const [citationEvidence, setCitationEvidence] = useState<{ references: CitationEvidenceResponse; citations: CitationEvidenceResponse } | null>(null);
   const [citationEvidenceError, setCitationEvidenceError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("Overview");
+  const requestedTab = useSyncExternalStore(subscribeToTabUrl, requestedTabFromUrl, () => null);
+  const [tabOverride, setTabOverride] = useState<Tab | null>(null);
+  const tab = tabOverride ?? requestedTab ?? "Overview";
   const [loading, setLoading] = useState(true);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +200,7 @@ export function PaperProfile({ identifier }: { identifier: string }) {
         <p className="profile-venue">{[profile.publication.venue, profile.publication.publicationDate ? publicationDate(profile.publication.publicationDate) : profile.publication.year ?? "Year unavailable"].filter(Boolean).join(" · ")}</p>
         <p className="profile-provenance">Retrieved {new Date(profile.retrievedAt).toLocaleString()} from {profile.source}. {profile.datasetReleaseId ? `Indexed release ${profile.datasetReleaseId}.` : "Live provider record; no dataset release is attached."}</p>
       </header>
-      <nav className="profile-tabs" aria-label="Publication profile sections">{tabs.map((item) => <button type="button" key={item} onClick={() => setTab(item)} aria-current={tab === item ? "page" : undefined}>{item}</button>)}</nav>
+      <nav className="profile-tabs" aria-label="Publication profile sections">{tabs.map((item) => <button type="button" key={item} onClick={() => setTabOverride(item)} aria-current={tab === item ? "page" : undefined}>{item}</button>)}</nav>
       <section className="profile-content" aria-live="polite">
         {tab === "Overview" ? <>
           <div className="profile-grid"><article><h2>Identifiers</h2><dl>{profile.publication.identifiers.length ? profile.publication.identifiers.map(({ provider, value }) => <div key={`${provider}:${value}`}><dt>{provider}</dt><dd>{value}</dd></div>) : <dt>No provider identifiers were returned.</dt>}{profile.publication.doi && !profile.publication.identifiers.some((item) => item.provider === "doi") ? <div><dt>DOI</dt><dd>{profile.publication.doi}</dd></div> : null}</dl></article>
