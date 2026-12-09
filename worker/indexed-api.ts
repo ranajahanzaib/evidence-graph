@@ -70,6 +70,46 @@ export interface IndexedCitationContextResponse {
   contexts: IndexedCitationContext[];
 }
 
+export interface IndexedAtlasResponse {
+  available: boolean;
+  reason?: string;
+  generatedAt?: string;
+  projection?: {
+    id: string;
+    datasetReleaseId: string;
+    embeddingSpaceId: string;
+    modelId: string;
+    modelRevision: string;
+    adapterId: string;
+    adapterRevision: string;
+    representation: string;
+    preprocessing: Record<string, unknown>;
+    dimension: number;
+    modelLicense: string;
+    method: string;
+    parameters: Record<string, unknown>;
+    generatedAt: string;
+    availableEmbeddings: number;
+    projectedEmbeddings: number;
+    releaseWorkCount: number | null;
+    missingEmbeddingCount: number | null;
+    coverage: number | null;
+  };
+  projections: Array<NonNullable<IndexedAtlasResponse["projection"]>>;
+  sourceTopics?: string[];
+  returnedPoints?: number;
+  points?: Array<{
+    workId: string;
+    title: string;
+    doi: string | null;
+    year: number | null;
+    type: string | null;
+    sourceTopics: string[];
+    x: number;
+    y: number;
+  }>;
+}
+
 export interface IndexedApiResult<T> {
   data: T;
   requestId: string | null;
@@ -111,6 +151,16 @@ export function fetchIndexedSearch(
     if (value === "true" || value === "false") url.searchParams.set(target, value);
   }
   return requestJson<IndexedSearchResponse>(url.toString(), options.signal);
+}
+
+export function fetchIndexedAtlas(
+  apiBase: string,
+  params: URLSearchParams,
+  signal: AbortSignal,
+) {
+  const url = new URL("/api/v1/atlas", apiBase);
+  params.forEach((value, key) => url.searchParams.set(key, value));
+  return requestJson<IndexedAtlasResponse>(url.toString(), signal);
 }
 
 export function fetchIndexedRelationships(

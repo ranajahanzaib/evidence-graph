@@ -28,6 +28,7 @@ from evidencegraph_pipeline.publishing import (
     write_publish_report,
 )
 from evidencegraph_pipeline.query_embeddings import serve_query_embeddings
+from evidencegraph_pipeline.semantic_atlas import generate_semantic_atlas
 from evidencegraph_pipeline.semanticscholar import (
     acquire_semanticscholar,
     import_semanticscholar_jsonl,
@@ -107,6 +108,37 @@ def publish_embedding_artifact(
         f"works published: {report['works_inserted']}"
     )
     console.print(f"Publication report: {input_dir / 'publish-report.json'}")
+
+
+@app.command("project-semantic-atlas")
+def project_semantic_atlas(
+    release_id: str = typer.Option(..., "--release-id", help="Published dataset release ID."),
+    embedding_space_id: str | None = typer.Option(
+        None, "--embedding-space-id", help="Use this versioned embedding space; defaults to the latest run for the release."
+    ),
+    max_points: int = typer.Option(5000, min=2, max=10_000),
+    seed: int = typer.Option(42, min=0, max=2_147_483_647),
+) -> None:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        console.print("[red]Projection failed:[/red] set DATABASE_URL in the environment.")
+        raise typer.Exit(code=1)
+    try:
+        report = generate_semantic_atlas(
+            database_url,
+            release_id,
+            embedding_space_id=embedding_space_id,
+            max_points=max_points,
+            seed=seed,
+        )
+    except Exception as error:
+        console.print(f"[red]Projection failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Projection {report['projection_id']}; projected {report['projected_embeddings']} of "
+        f"{report['available_embeddings']} available embeddings; missing in release: "
+        f"{report['missing_embeddings'] if report['missing_embeddings'] is not None else 'unknown'}"
+    )
 
 
 @app.command("resolve-identities")

@@ -1,4 +1,4 @@
-.PHONY: setup dev api migrate ingest profile publish lint typecheck test format build clean compose-up compose-indexed compose-semantic compose-down
+.PHONY: setup dev api migrate ingest profile publish atlas lint typecheck test format build clean compose-up compose-indexed compose-semantic compose-down
 
 setup:
 	 pnpm install --frozen-lockfile
@@ -25,6 +25,10 @@ profile:
 publish:
 	 @test -n "$(INPUT)" || { echo 'Set INPUT=path/to/acquisition'; exit 2; }
 	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline publish-openalex --input "$(INPUT)"
+
+atlas: migrate
+	 @test -n "$(RELEASE_ID)" || { echo 'Set RELEASE_ID=published dataset release ID'; exit 2; }
+	 set -a; [ ! -f .env ] || . ./.env; set +a; uv run --project pipelines evidencegraph-pipeline project-semantic-atlas --release-id "$(RELEASE_ID)" $(if $(EMBEDDING_SPACE_ID),--embedding-space-id "$(EMBEDDING_SPACE_ID)",) $(if $(MAX_POINTS),--max-points "$(MAX_POINTS)",) $(if $(SEED),--seed "$(SEED)",)
 
 lint:
 	 pnpm --filter web lint

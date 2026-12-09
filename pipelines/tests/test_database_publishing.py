@@ -4,10 +4,12 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
 from evidencegraph_pipeline.publishing import publish_openalex_release
+from evidencegraph_pipeline.semantic_atlas import generate_semantic_atlas
 
 pytestmark = pytest.mark.integration
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -77,6 +79,9 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
         assert connection.execute(
             "SELECT indexname FROM pg_indexes WHERE indexname = 'work_embeddings_cosine_hnsw_idx'"
         ).fetchone() == ("work_embeddings_cosine_hnsw_idx",)
+        assert connection.execute(
+            "SELECT to_regclass('semantic_atlas_projections'), to_regclass('semantic_atlas_points')"
+        ).fetchone() == ("semantic_atlas_projections", "semantic_atlas_points")
     release = _release(
         tmp_path / "release",
         "integration-release",
@@ -113,6 +118,87 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
     snapshot_report = publish_openalex_release(snapshot_release, DATABASE_URL or "")
     assert snapshot_report["works_upserted"] == 1
     assert snapshot_report["citation_edges_inserted"] == 1
+
+    space_id = "a" * 64
+    run_id = uuid4()
+    generated_at = datetime.now(UTC)
+    with psycopg.connect(DATABASE_URL or "") as connection:
+        connection.execute(
+            """INSERT INTO embedding_spaces (
+                   id, model_id, model_revision, adapter_id, adapter_revision,
+                   representation, preprocessing, dimension, model_license
+               ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)""",
+            (
+                space_id,
+                "test/model",
+                "b" * 40,
+                "test/adapter",
+                "c" * 40,
+                "test vector",
+                json.dumps({"normalization": "none"}),
+                768,
+                "CC0 test",
+            ),
+        )
+        connection.execute(
+            """INSERT INTO embedding_runs (
+                   id, dataset_release_id, embedding_space_id,
+                   source_manifest_sha256, source_artifact_sha256,
+                   runtime_metadata, batch_size, processed_records,
+                   invalid_records, elapsed_seconds, generated_at
+               ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s)""",
+            (
+                run_id,
+                "integration-release",
+                space_id,
+                "d" * 64,
+                "e" * 64,
+                json.dumps({"python": "test"}),
+                2,
+                2,
+                0,
+                1.0,
+                generated_at,
+            ),
+        )
+        for work_id, axis in (("fixture-work-1", 0), ("fixture-work-2", 1)):
+            vector = [0.0] * 768
+            vector[axis] = 1.0
+            connection.execute(
+                """INSERT INTO work_embeddings (
+                       work_id, embedding_space_id, dimension, embedding,
+                       dataset_release_id, source_id, source_license,
+                       generation_run_id, generated_at
+                   ) VALUES (%s, %s, 768, %s::vector, %s, %s, %s, %s, %s)""",
+                (
+                    work_id,
+                    space_id,
+                    "[" + ",".join(str(value) for value in vector) + "]",
+                    "integration-release",
+                    work_id,
+                    "CC0 test",
+                    run_id,
+                    generated_at,
+                ),
+            )
+
+    atlas = generate_semantic_atlas(
+        DATABASE_URL or "", "integration-release", max_points=10, seed=19
+    )
+    assert atlas["available_embeddings"] == 2
+    assert atlas["projected_embeddings"] == 2
+    assert atlas["release_work_count"] is None
+    assert atlas["missing_embeddings"] is None
+    assert atlas["parameters"]["seed"] == 19
+    assert atlas["embedding_space"]["model_revision"] == "b" * 40
+    assert generate_semantic_atlas(
+        DATABASE_URL or "", "integration-release", max_points=10, seed=19
+    )["projection_id"] == atlas["projection_id"]
+    with psycopg.connect(DATABASE_URL or "") as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM semantic_atlas_points WHERE projection_id=%s",
+            (atlas["projection_id"],),
+        ).fetchone() == (2,)
 
     with psycopg.connect(DATABASE_URL) as connection:
         assert connection.execute("SELECT count(*) FROM works").fetchone()[0] == 3

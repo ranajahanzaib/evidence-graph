@@ -34,6 +34,27 @@ receive `429` and `Retry-After`; a full bounded limiter returns `503`.
 
 The Cloudflare Worker route `GET /api/search` tries this API when `EVIDENCEGRAPH_API_URL` is configured and the requested filters and sort are supported by the indexed corpus. Otherwise it uses OpenAlex keyword search and marks the fallback. Authentication is not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
 
+## Semantic atlas
+
+`GET /api/v1/atlas?projection_id=<sha256>&q=<terms>&topic=<source-topic>&from_year=<year>&to_year=<year>&publication_type=<type>&open_access=<boolean>&limit=<n>`
+
+The endpoint returns points from the latest or requested stored projection. It
+reports the dataset release, embedding-space ID, model and adapter revisions,
+representation, preprocessing, model license, projection method and
+parameters, generation time, and embedding coverage. Missing work counts are
+unknown when the release manifest has no normalized-record count. Responses are
+bounded to 5,000 points and support title/abstract search plus source-topic,
+year, publication-type, and open-access filters.
+
+The atlas uses deterministic two-component PCA over the selected embedding run.
+Run `make atlas RELEASE_ID=<id>` (or `uv run --project pipelines
+evidencegraph-pipeline project-semantic-atlas --release-id <id>`) to store a
+versioned projection. The configured seed selects
+a stable sample when the release exceeds the point cap. Coordinates are a
+projection of embedding distances, not citation edges or evidence of a
+scientific relationship. The UI colors points by source-assigned topics and
+does not calculate algorithmic clusters.
+
 ## One-hop relationship expansion
 
 `GET /api/v1/works/{id}/relationships?direction=references|citations&limit=<n>&offset=<n>`
