@@ -12,6 +12,10 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from evidencegraph_pipeline.embeddings import (
+    generate_specter2_embeddings,
+    publish_embeddings,
+)
 from evidencegraph_pipeline.identity_resolution import resolve_identity_releases
 from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
 from evidencegraph_pipeline.openalex import ingest_openalex
@@ -32,6 +36,62 @@ app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("embed-specter2")
+def embed_specter2(
+    input_dir: Path = typer.Option(
+        ..., "--input", exists=True, file_okay=False,
+        help="Completed normalized OpenAlex release directory.",
+    ),
+    output: Path = typer.Option(..., "--output", "-o"),
+    batch_size: int = typer.Option(16, min=1, max=512),
+    max_tokens: int = typer.Option(512, min=8, max=512),
+    device: str = typer.Option("auto", help="auto, cpu, cuda, or mps."),
+    resume: bool = typer.Option(False),
+    max_records: int | None = typer.Option(None, min=1),
+) -> None:
+    try:
+        manifest = generate_specter2_embeddings(
+            input_dir=input_dir,
+            output_dir=output,
+            batch_size=batch_size,
+            max_tokens=max_tokens,
+            device=device,
+            resume=resume,
+            max_records=max_records,
+        )
+    except (ValueError, TypeError, FileExistsError, FileNotFoundError, OSError, RuntimeError) as error:
+        console.print(f"[red]Embedding generation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Embedded: {manifest['embedded_records']}; invalid: {manifest['invalid_records']}; "
+        f"missing abstracts: {manifest['missing_abstracts']}; complete: {manifest['complete']}"
+    )
+    console.print(f"Embedding manifest: {output / 'manifest.json'}")
+
+
+@app.command("publish-embeddings")
+def publish_embedding_artifact(
+    input_dir: Path = typer.Option(
+        ..., "--input", exists=True, file_okay=False,
+        help="Completed SPECTER2 embedding artifact directory.",
+    ),
+) -> None:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        console.print("[red]Publishing failed:[/red] set DATABASE_URL in the environment.")
+        raise typer.Exit(code=1)
+    try:
+        report = publish_embeddings(input_dir, database_url)
+    except Exception as error:
+        console.print(f"[red]Embedding publication failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Embedding space: {report['embedding_space_id']}; dimension: {report['dimension']}; "
+        f"works published: {report['works_inserted']}"
+    )
+    console.print(f"Publication report: {input_dir / 'publish-report.json'}")
 
 
 @app.command("resolve-identities")

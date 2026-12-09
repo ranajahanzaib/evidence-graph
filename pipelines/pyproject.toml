@@ -22,6 +22,13 @@ dependencies = [
 [project.scripts]
 evidencegraph-pipeline = "evidencegraph_pipeline:main"
 
+[project.optional-dependencies]
+embeddings = [
+    "adapters>=1.3.0",
+    "pgvector>=0.5.1",
+    "torch>=2.15.0",
+]
+
 [build-system]
 requires = ["uv_build>=0.10.9,<0.11.0"]
 build-backend = "uv_build"
