@@ -2,7 +2,6 @@ import asyncio
 
 import httpx
 import pytest
-
 from evidencegraph_pipeline.openalex import ingest_openalex
 
 

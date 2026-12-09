@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from evidencegraph_pipeline.semantic_atlas import (
     _pca_coordinates,
     generate_semantic_atlas,

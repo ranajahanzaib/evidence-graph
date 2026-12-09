@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-
 from evidencegraph_pipeline.publishing import publish_openalex_release
 from evidencegraph_pipeline.semantic_atlas import generate_semantic_atlas
 

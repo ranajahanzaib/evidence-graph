@@ -4,7 +4,6 @@ import asyncio
 
 import httpx
 import pytest
-
 from evidencegraph_pipeline.metadata_adapters import (
     lookup_metadata,
     normalize_provider_record,
