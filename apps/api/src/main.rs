@@ -29,12 +29,15 @@ use tracing::{error, info, warn};
 struct AppState {
     pool: Option<PgPool>,
     rate_limits: Arc<Mutex<HashMap<IpAddr, RateBucket>>>,
+    query_embedding_url: Option<String>,
+    http_client: reqwest::Client,
 }
 
 const RATE_LIMIT_REQUESTS: u32 = 120;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const RATE_LIMIT_MAX_CLIENTS: usize = 10_000;
 const MAX_WORK_ID_BYTES: usize = 256;
+const RRF_K: f64 = 60.0;
 
 #[derive(Clone, Copy)]
 struct RateBucket {
@@ -133,10 +136,28 @@ struct ReadyResponse {
     database: &'static str,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct SearchParams {
     q: String,
     limit: Option<i64>,
+    mode: Option<SearchMode>,
+    from_year: Option<i32>,
+    to_year: Option<i32>,
+    publication_type: Option<String>,
+    open_access: Option<bool>,
+    has_abstract: Option<bool>,
+    has_full_text: Option<bool>,
+    retracted: Option<bool>,
+    evaluate_approximate: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum SearchMode {
+    #[default]
+    Keyword,
+    Semantic,
+    Hybrid,
 }
 
 #[derive(Deserialize)]
@@ -211,7 +232,7 @@ fn parse_allowed_origin(value: &str) -> Result<HeaderValue, Box<dyn std::error::
     )?)
 }
 
-fn validate_search(params: SearchParams) -> Result<(String, i64), &'static str> {
+fn validate_search(params: &SearchParams) -> Result<(String, i64, SearchMode), &'static str> {
     let query = params.q.trim();
     if !(2..=240).contains(&query.chars().count()) {
         return Err("Search text must be between 2 and 240 characters.");
@@ -220,7 +241,33 @@ fn validate_search(params: SearchParams) -> Result<(String, i64), &'static str> 
     if !(1..=50).contains(&limit) {
         return Err("Result limit must be between 1 and 50.");
     }
-    Ok((query.to_owned(), limit))
+    for year in [params.from_year, params.to_year].into_iter().flatten() {
+        if !(1000..=3000).contains(&year) {
+            return Err("Publication years must be between 1000 and 3000.");
+        }
+    }
+    if params
+        .from_year
+        .zip(params.to_year)
+        .is_some_and(|(from, to)| from > to)
+    {
+        return Err("Start year must not be after end year.");
+    }
+    if params.publication_type.as_ref().is_some_and(|value| {
+        value.is_empty()
+            || value.len() > 40
+            || !value
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || "_-".contains(ch))
+    }) {
+        return Err("Publication type contains unsupported characters.");
+    }
+    if params.evaluate_approximate == Some(true)
+        && params.mode.unwrap_or_default() != SearchMode::Hybrid
+    {
+        return Err("Approximate retrieval evaluation is available only in hybrid mode.");
+    }
+    Ok((query.to_owned(), limit, params.mode.unwrap_or_default()))
 }
 
 #[derive(FromRow)]
@@ -281,7 +328,48 @@ struct SearchResponse {
     #[serde(rename = "datasetReleaseId")]
     dataset_release_id: Option<String>,
     total: Option<i64>,
+    retrieval: RetrievalInfo,
+    #[serde(rename = "rankingEvidence")]
+    ranking_evidence: Vec<RankingEvidence>,
     works: Vec<WorkResponse>,
+}
+
+#[derive(Serialize)]
+struct RetrievalInfo {
+    #[serde(rename = "requestedMode")]
+    requested_mode: SearchMode,
+    #[serde(rename = "usedMode")]
+    used_mode: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    #[serde(rename = "embeddingSpaceId", skip_serializing_if = "Option::is_none")]
+    embedding_space_id: Option<String>,
+    method: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evaluation: Option<ApproximateEvaluation>,
+}
+
+#[derive(Serialize)]
+struct ApproximateEvaluation {
+    metric: &'static str,
+    k: usize,
+    value: f64,
+}
+
+#[derive(Serialize)]
+struct RankingEvidence {
+    #[serde(rename = "workId")]
+    work_id: String,
+    #[serde(rename = "keywordRank", skip_serializing_if = "Option::is_none")]
+    keyword_rank: Option<usize>,
+    #[serde(rename = "semanticRank", skip_serializing_if = "Option::is_none")]
+    semantic_rank: Option<usize>,
+    #[serde(rename = "keywordScore", skip_serializing_if = "Option::is_none")]
+    keyword_score: Option<f64>,
+    #[serde(rename = "cosineSimilarity", skip_serializing_if = "Option::is_none")]
+    cosine_similarity: Option<f64>,
+    #[serde(rename = "rrfScore", skip_serializing_if = "Option::is_none")]
+    rrf_score: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -520,7 +608,7 @@ async fn method_not_allowed() -> Response {
 }
 
 async fn ready(State(state): State<AppState>) -> Response {
-    let Some(pool) = state.pool else {
+    let Some(pool) = state.pool.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(ReadyResponse {
@@ -532,7 +620,7 @@ async fn ready(State(state): State<AppState>) -> Response {
     };
 
     match sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(&pool)
+        .fetch_one(pool)
         .await
     {
         Ok(_) => (
@@ -561,11 +649,14 @@ async fn search(
     State(state): State<AppState>,
     params: Result<Query<SearchParams>, QueryRejection>,
 ) -> Response {
-    let Query(params) = match params {
+    let Query(mut params) = match params {
         Ok(params) => params,
         Err(_) => return api_error(StatusCode::BAD_REQUEST, "Query parameters are malformed."),
     };
-    let (query, limit) = match validate_search(params) {
+    if let Some(publication_type) = &mut params.publication_type {
+        *publication_type = publication_type.to_ascii_lowercase();
+    }
+    let (query, limit, mode) = match validate_search(&params) {
         Ok(values) => values,
         Err(error) => {
             return (
@@ -577,7 +668,7 @@ async fn search(
                 .into_response();
         }
     };
-    let Some(pool) = state.pool else {
+    let Some(pool) = state.pool.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(ApiError {
@@ -587,11 +678,413 @@ async fn search(
             .into_response();
     };
 
-    let total = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM works w WHERE w.search_document @@ plainto_tsquery('simple', $1)",
+    if mode != SearchMode::Keyword {
+        match semantic_search(&state, pool, &query, limit, mode, &params).await {
+            Ok(response) => return response,
+            Err(reason) => {
+                warn!("semantic search fell back to keyword retrieval: {reason}");
+                return keyword_search_response(pool, &query, limit, mode, Some(reason), &params)
+                    .await;
+            }
+        }
+    }
+    keyword_search_response(pool, &query, limit, mode, None, &params).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryEmbeddingResponse {
+    embedding: Vec<f32>,
+    dimension: usize,
+    model_id: String,
+    model_revision: String,
+    adapter_id: String,
+    adapter_revision: String,
+}
+
+#[derive(FromRow)]
+struct EmbeddingSpaceRow {
+    id: String,
+    dimension: i32,
+}
+
+async fn embed_search_query(
+    state: &AppState,
+    query: &str,
+) -> Result<QueryEmbeddingResponse, String> {
+    let endpoint = state
+        .query_embedding_url
+        .as_deref()
+        .ok_or_else(|| "The query embedding service is not configured.".to_owned())?;
+    let response = state
+        .http_client
+        .post(endpoint)
+        .json(&serde_json::json!({"query": query}))
+        .send()
+        .await
+        .map_err(|_| "The query embedding service could not be reached.".to_owned())?;
+    if !response.status().is_success() {
+        return Err("The query embedding service returned an error.".to_owned());
+    }
+    let vector = response
+        .json::<QueryEmbeddingResponse>()
+        .await
+        .map_err(|_| "The query embedding response was malformed.".to_owned())?;
+    if vector.model_id != "allenai/specter2_base"
+        || vector.model_revision != "3447645e1def9117997203454fa4495937bfbd83"
+        || vector.adapter_id != "allenai/specter2_adhoc_query"
+        || vector.adapter_revision != "3f4448817028388648a74349ece07af4518ec5bd"
+        || vector.dimension != vector.embedding.len()
+        || vector.embedding.is_empty()
+        || vector.embedding.iter().any(|value| !value.is_finite())
+        || !vector.embedding.iter().any(|value| *value != 0.0)
+    {
+        return Err(
+            "The query embedding service returned incompatible model metadata or values."
+                .to_owned(),
+        );
+    }
+    Ok(vector)
+}
+
+async fn semantic_search(
+    state: &AppState,
+    pool: &PgPool,
+    query: &str,
+    limit: i64,
+    mode: SearchMode,
+    params: &SearchParams,
+) -> Result<Response, String> {
+    let query_vector = embed_search_query(state, query).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| "The database transaction could not be started.".to_owned())?;
+    sqlx::query("SET LOCAL hnsw.ef_search = 200")
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "The vector search settings could not be applied.".to_owned())?;
+    sqlx::query("SET LOCAL hnsw.iterative_scan = strict_order")
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "The filtered vector search settings could not be applied.".to_owned())?;
+    let space = sqlx::query_as::<_, EmbeddingSpaceRow>(
+        "SELECT es.id, es.dimension FROM embedding_spaces es WHERE es.model_id='allenai/specter2_base' AND es.model_revision='3447645e1def9117997203454fa4495937bfbd83' AND es.adapter_id='allenai/specter2' AND es.adapter_revision='2081559630a80fc5851d8f798a05ba81e9468089' AND es.dimension=$1 AND EXISTS (SELECT 1 FROM work_embeddings we WHERE we.embedding_space_id=es.id) ORDER BY (SELECT max(er.generated_at) FROM embedding_runs er WHERE er.embedding_space_id=es.id) DESC LIMIT 1",
     )
-    .bind(&query)
-    .fetch_one(&pool)
+    .bind(query_vector.dimension as i32)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "The compatible embedding space could not be loaded.".to_owned())?
+    .ok_or_else(|| "No compatible document embedding space is available.".to_owned())?;
+    let vector = format!(
+        "[{}]",
+        query_vector
+            .embedding
+            .iter()
+            .map(|value| value.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let candidate_limit = (limit * 8).clamp(100, 400);
+    let semantic_candidates = if mode == SearchMode::Semantic {
+        sqlx::query_as::<_, (String, f64)>(
+            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id, (1.0 - (embedding <=> $3::vector))::float8 AS similarity FROM matching ORDER BY embedding <=> $3::vector LIMIT $11",
+        )
+        .bind(&space.id)
+        .bind(space.dimension)
+        .bind(&vector)
+        .bind(params.from_year)
+        .bind(params.to_year)
+        .bind(&params.publication_type)
+        .bind(params.open_access)
+        .bind(params.has_abstract)
+        .bind(params.has_full_text)
+        .bind(params.retracted)
+        .bind(candidate_limit)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| "Exact semantic retrieval failed.".to_owned())?
+    } else {
+        let approximate = sqlx::query_scalar::<_, String>(
+            "SELECT we.work_id FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10) ORDER BY we.embedding <=> $3::vector LIMIT $11",
+        )
+        .bind(&space.id)
+        .bind(space.dimension)
+        .bind(&vector)
+        .bind(params.from_year)
+        .bind(params.to_year)
+        .bind(&params.publication_type)
+        .bind(params.open_access)
+        .bind(params.has_abstract)
+        .bind(params.has_full_text)
+        .bind(params.retracted)
+        .bind(candidate_limit)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| "Approximate semantic retrieval failed.".to_owned())?;
+        if approximate.is_empty() {
+            Vec::new()
+        } else {
+            sqlx::query_as::<_, (String, f64)>(
+                "SELECT work_id, (1.0 - (embedding <=> $2::vector))::float8 AS similarity FROM work_embeddings WHERE embedding_space_id=$1 AND work_id=ANY($3::text[]) ORDER BY embedding <=> $2::vector LIMIT $4",
+            )
+            .bind(&space.id)
+            .bind(&vector)
+            .bind(&approximate)
+            .bind(candidate_limit)
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(|_| "Exact semantic reranking failed.".to_owned())?
+        }
+    };
+    if semantic_candidates.is_empty() {
+        return Err("No matching works have compatible embeddings.".to_owned());
+    }
+    let approximate_evaluation = if mode == SearchMode::Hybrid
+        && params.evaluate_approximate == Some(true)
+    {
+        let exact_ids = sqlx::query_scalar::<_, String>(
+            "WITH matching AS MATERIALIZED (SELECT we.work_id, we.embedding FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($4::integer IS NULL OR w.publication_year >= $4) AND ($5::integer IS NULL OR w.publication_year <= $5) AND ($6::text IS NULL OR w.work_type = $6) AND ($7::boolean IS NULL OR w.open_access = $7) AND ($8::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $8) AND ($9::boolean IS NULL OR w.full_text_available = $9) AND ($10::boolean IS NULL OR w.is_retracted = $10)) SELECT work_id FROM matching ORDER BY embedding <=> $3::vector LIMIT $11",
+        )
+        .bind(&space.id)
+        .bind(space.dimension)
+        .bind(&vector)
+        .bind(params.from_year)
+        .bind(params.to_year)
+        .bind(&params.publication_type)
+        .bind(params.open_access)
+        .bind(params.has_abstract)
+        .bind(params.has_full_text)
+        .bind(params.retracted)
+        .bind(candidate_limit)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| "Exact neighbor evaluation failed.".to_owned())?;
+        let approximate_ids = semantic_candidates
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        recall_at_k(&approximate_ids, &exact_ids).map(|value| ApproximateEvaluation {
+            metric: "approximate_recall_at_k",
+            k: exact_ids.len(),
+            value,
+        })
+    } else {
+        None
+    };
+
+    let keyword_candidates = if mode == SearchMode::Hybrid {
+        sqlx::query_as::<_, (String, f64)>(
+            "SELECT w.id, ts_rank(w.search_document, plainto_tsquery('simple', $1))::float8 AS score FROM works w WHERE w.search_document @@ plainto_tsquery('simple', $1) AND ($2::integer IS NULL OR w.publication_year >= $2) AND ($3::integer IS NULL OR w.publication_year <= $3) AND ($4::text IS NULL OR w.work_type = $4) AND ($5::boolean IS NULL OR w.open_access = $5) AND ($6::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $6) AND ($7::boolean IS NULL OR w.full_text_available = $7) AND ($8::boolean IS NULL OR w.is_retracted = $8) ORDER BY score DESC, w.publication_year DESC NULLS LAST, w.id LIMIT $9",
+        )
+        .bind(query)
+        .bind(params.from_year)
+        .bind(params.to_year)
+        .bind(&params.publication_type)
+        .bind(params.open_access)
+        .bind(params.has_abstract)
+        .bind(params.has_full_text)
+        .bind(params.retracted)
+        .bind(candidate_limit)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| "Keyword ranking failed.".to_owned())?
+    } else {
+        Vec::new()
+    };
+
+    let mut keyword_ranks = HashMap::new();
+    let mut keyword_scores = HashMap::new();
+    for (index, (id, score)) in keyword_candidates.into_iter().enumerate() {
+        keyword_ranks.insert(id.clone(), index + 1);
+        keyword_scores.insert(id, score);
+    }
+    let mut semantic_ranks = HashMap::new();
+    let mut cosine_scores = HashMap::new();
+    for (index, (id, score)) in semantic_candidates.into_iter().enumerate() {
+        semantic_ranks.insert(id.clone(), index + 1);
+        cosine_scores.insert(id, score);
+    }
+    let mut all_ids = keyword_ranks
+        .keys()
+        .chain(semantic_ranks.keys())
+        .cloned()
+        .collect::<Vec<_>>();
+    all_ids.sort();
+    all_ids.dedup();
+    let mut ranked = all_ids
+        .into_iter()
+        .map(|id| {
+            let keyword_rank = keyword_ranks.get(&id).copied();
+            let semantic_rank = semantic_ranks.get(&id).copied();
+            let score = match mode {
+                SearchMode::Semantic => semantic_rank
+                    .map(|rank| 1.0 / (RRF_K + rank as f64))
+                    .unwrap_or(0.0),
+                SearchMode::Hybrid => {
+                    keyword_rank
+                        .map(|rank| 1.0 / (RRF_K + rank as f64))
+                        .unwrap_or(0.0)
+                        + semantic_rank
+                            .map(|rank| 1.0 / (RRF_K + rank as f64))
+                            .unwrap_or(0.0)
+                }
+                SearchMode::Keyword => 0.0,
+            };
+            (id, keyword_rank, semantic_rank, score)
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        right
+            .3
+            .total_cmp(&left.3)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    ranked.truncate(limit as usize);
+    let ids = ranked.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
+    let dataset_release_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM dataset_releases WHERE published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "Dataset release metadata could not be loaded.".to_owned())?;
+    let total = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM work_embeddings we JOIN works w ON w.id=we.work_id WHERE we.embedding_space_id=$1 AND we.dimension=$2 AND ($3::integer IS NULL OR w.publication_year >= $3) AND ($4::integer IS NULL OR w.publication_year <= $4) AND ($5::text IS NULL OR w.work_type = $5) AND ($6::boolean IS NULL OR w.open_access = $6) AND ($7::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $7) AND ($8::boolean IS NULL OR w.full_text_available = $8) AND ($9::boolean IS NULL OR w.is_retracted = $9)",
+    )
+    .bind(&space.id)
+    .bind(space.dimension)
+    .bind(params.from_year)
+    .bind(params.to_year)
+    .bind(&params.publication_type)
+    .bind(params.open_access)
+    .bind(params.has_abstract)
+    .bind(params.has_full_text)
+    .bind(params.retracted)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|_| "Semantic result count could not be loaded.".to_owned())?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| "The semantic search transaction could not be committed.".to_owned())?;
+    let rows = load_work_rows(pool, &ids)
+        .await
+        .map_err(|_| "Retrieved works could not be loaded.".to_owned())?;
+    let works = rows
+        .into_iter()
+        .map(|row| WorkResponse {
+            id: row.id,
+            source_id: row.source_id,
+            doi: row.doi,
+            title: row.title,
+            year: row.publication_year,
+            work_type: row.work_type,
+            provider_cited_by_count: row.provider_cited_by_count,
+            authors: row.authors.0.clone(),
+            author_entities: row
+                .authors
+                .0
+                .iter()
+                .map(|name| AuthorEntity {
+                    id: None,
+                    name: name.clone(),
+                })
+                .collect(),
+            topics: row.topics.0,
+            venue: row.venue,
+            open_access: row.open_access,
+            retracted: row.is_retracted,
+            referenced_works: row.referenced_works.0,
+            abstract_text: row.abstract_text,
+        })
+        .collect();
+    let ranking_evidence = ranked
+        .into_iter()
+        .map(
+            |(work_id, keyword_rank, semantic_rank, rrf_score)| RankingEvidence {
+                keyword_score: keyword_scores.get(&work_id).copied(),
+                cosine_similarity: cosine_scores.get(&work_id).copied(),
+                work_id,
+                keyword_rank,
+                semantic_rank,
+                rrf_score: if mode == SearchMode::Hybrid {
+                    Some(rrf_score)
+                } else {
+                    None
+                },
+            },
+        )
+        .collect();
+    Ok(Json(SearchResponse {
+        source: "EvidenceGraph indexed release",
+        retrieved_at: chrono::Utc::now().to_rfc3339(),
+        dataset_release_id,
+        total: Some(total),
+        retrieval: RetrievalInfo {
+            requested_mode: mode,
+            used_mode: if mode == SearchMode::Hybrid {
+                "hybrid"
+            } else {
+                "semantic_exact"
+            },
+            reason: None,
+            embedding_space_id: Some(space.id),
+            method: if mode == SearchMode::Hybrid {
+                "pgvector HNSW with exact candidate reranking and reciprocal rank fusion (k=60)"
+            } else {
+                "exact cosine distance over the compatible embedding space"
+            },
+            evaluation: approximate_evaluation,
+        },
+        ranking_evidence,
+        works,
+    })
+    .into_response())
+}
+
+fn recall_at_k(approximate_ids: &[String], exact_ids: &[String]) -> Option<f64> {
+    if exact_ids.is_empty() {
+        return None;
+    }
+    let approximate = approximate_ids
+        .iter()
+        .collect::<std::collections::HashSet<_>>();
+    let overlap = exact_ids
+        .iter()
+        .filter(|work_id| approximate.contains(work_id))
+        .count();
+    Some(overlap as f64 / exact_ids.len() as f64)
+}
+
+async fn load_work_rows(pool: &PgPool, ids: &[String]) -> Result<Vec<WorkRow>, sqlx::Error> {
+    sqlx::query_as::<_, WorkRow>(
+        "SELECT w.id, (SELECT wi.identifier_value FROM work_identifiers wi WHERE wi.work_id=w.id AND wi.provider='OpenAlex' AND wi.identifier_type='work' ORDER BY wi.retrieved_at DESC LIMIT 1) AS source_id, w.doi, w.title, w.publication_year, w.work_type, w.provider_cited_by_count, w.authors, w.topics, w.venue, w.open_access, w.is_retracted, COALESCE((SELECT jsonb_agg(c.cited_work_id ORDER BY c.cited_work_id) FROM citations c WHERE c.citing_work_id=w.id), '[]'::jsonb) AS referenced_works, w.abstract_text FROM works w WHERE w.id=ANY($1::text[]) ORDER BY array_position($1::text[], w.id)",
+    )
+    .bind(ids)
+    .fetch_all(pool)
+    .await
+}
+
+async fn keyword_search_response(
+    pool: &PgPool,
+    query: &str,
+    limit: i64,
+    requested_mode: SearchMode,
+    fallback_reason: Option<String>,
+    params: &SearchParams,
+) -> Response {
+    let total = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM works w WHERE w.search_document @@ plainto_tsquery('simple', $1) AND ($2::integer IS NULL OR w.publication_year >= $2) AND ($3::integer IS NULL OR w.publication_year <= $3) AND ($4::text IS NULL OR w.work_type = $4) AND ($5::boolean IS NULL OR w.open_access = $5) AND ($6::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $6) AND ($7::boolean IS NULL OR w.full_text_available = $7) AND ($8::boolean IS NULL OR w.is_retracted = $8)",
+    )
+        .bind(query)
+    .bind(params.from_year)
+    .bind(params.to_year)
+    .bind(&params.publication_type)
+    .bind(params.open_access)
+    .bind(params.has_abstract)
+    .bind(params.has_full_text)
+    .bind(params.retracted)
+    .fetch_one(pool)
     .await;
     let total = match total {
         Ok(total) => Some(total),
@@ -610,7 +1103,7 @@ async fn search(
     let dataset_release_id = sqlx::query_scalar::<_, String>(
         "SELECT id FROM dataset_releases WHERE published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1",
     )
-    .fetch_optional(&pool)
+    .fetch_optional(pool)
     .await;
     let dataset_release_id = match dataset_release_id {
         Ok(release_id) => release_id,
@@ -643,14 +1136,28 @@ async fn search(
                w.abstract_text
         FROM works w
         WHERE w.search_document @@ plainto_tsquery('simple', $1)
+          AND ($3::integer IS NULL OR w.publication_year >= $3)
+          AND ($4::integer IS NULL OR w.publication_year <= $4)
+          AND ($5::text IS NULL OR w.work_type = $5)
+          AND ($6::boolean IS NULL OR w.open_access = $6)
+          AND ($7::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $7)
+          AND ($8::boolean IS NULL OR w.full_text_available = $8)
+          AND ($9::boolean IS NULL OR w.is_retracted = $9)
         ORDER BY ts_rank(w.search_document, plainto_tsquery('simple', $1)) DESC,
                  w.publication_year DESC NULLS LAST, w.id
         LIMIT $2
         "#,
     )
-    .bind(&query)
+    .bind(query)
     .bind(limit)
-    .fetch_all(&pool)
+    .bind(params.from_year)
+    .bind(params.to_year)
+    .bind(&params.publication_type)
+    .bind(params.open_access)
+    .bind(params.has_abstract)
+    .bind(params.has_full_text)
+    .bind(params.retracted)
+    .fetch_all(pool)
     .await;
 
     match result {
@@ -683,11 +1190,59 @@ async fn search(
                     abstract_text: row.abstract_text,
                 })
                 .collect();
+            let ranking_evidence = sqlx::query_as::<_, (String, f64)>(
+                "SELECT w.id, ts_rank(w.search_document, plainto_tsquery('simple', $1))::float8 AS score FROM works w WHERE w.search_document @@ plainto_tsquery('simple', $1) AND ($2::integer IS NULL OR w.publication_year >= $2) AND ($3::integer IS NULL OR w.publication_year <= $3) AND ($4::text IS NULL OR w.work_type = $4) AND ($5::boolean IS NULL OR w.open_access = $5) AND ($6::boolean IS NULL OR (w.abstract_text IS NOT NULL) = $6) AND ($7::boolean IS NULL OR w.full_text_available = $7) AND ($8::boolean IS NULL OR w.is_retracted = $8) ORDER BY score DESC, w.publication_year DESC NULLS LAST, w.id LIMIT $9",
+            )
+            .bind(query)
+            .bind(params.from_year)
+            .bind(params.to_year)
+            .bind(&params.publication_type)
+            .bind(params.open_access)
+            .bind(params.has_abstract)
+            .bind(params.has_full_text)
+            .bind(params.retracted)
+            .bind(limit)
+            .fetch_all(pool)
+            .await;
+            let ranking_evidence = match ranking_evidence {
+                Ok(rows) => rows
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (work_id, score))| RankingEvidence {
+                        work_id,
+                        keyword_rank: Some(index + 1),
+                        semantic_rank: None,
+                        keyword_score: Some(score),
+                        cosine_similarity: None,
+                        rrf_score: None,
+                    })
+                    .collect(),
+                Err(_) => {
+                    error!("keyword ranking evidence lookup failed");
+                    return api_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "The indexed search could not be completed.",
+                    );
+                }
+            };
             Json(SearchResponse {
                 source: "EvidenceGraph indexed release",
                 retrieved_at: chrono::Utc::now().to_rfc3339(),
                 dataset_release_id,
                 total,
+                retrieval: RetrievalInfo {
+                    requested_mode,
+                    used_mode: if fallback_reason.is_some() {
+                        "keyword_fallback"
+                    } else {
+                        "keyword"
+                    },
+                    reason: fallback_reason,
+                    embedding_space_id: None,
+                    method: "PostgreSQL full-text ranking",
+                    evaluation: None,
+                },
+                ranking_evidence,
                 works,
             })
             .into_response()
@@ -1496,6 +2051,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_state = AppState {
         pool,
         rate_limits: Arc::new(Mutex::new(HashMap::new())),
+        query_embedding_url: env::var("SPECTER2_QUERY_URL")
+            .ok()
+            .filter(|value| !value.trim().is_empty()),
+        http_client: reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()?,
     };
     let app = Router::new()
         .route("/openapi.json", get(openapi))
@@ -1551,38 +2112,75 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::{
         RATE_LIMIT_REQUESTS, RateBucket, RateDecision, RelationshipDirection, RelationshipParams,
-        SearchParams, consume_rate_limit, parse_allowed_origin, validate_relationship_params,
-        validate_search, validate_work_id,
+        SearchMode, SearchParams, consume_rate_limit, parse_allowed_origin, recall_at_k,
+        validate_relationship_params, validate_search, validate_work_id,
     };
     use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Instant};
 
     #[test]
     fn search_defaults_to_a_bounded_page() {
         assert_eq!(
-            validate_search(SearchParams {
+            validate_search(&SearchParams {
                 q: " citation graph ".to_owned(),
                 limit: None,
+                ..SearchParams::default()
             }),
-            Ok(("citation graph".to_owned(), 24)),
+            Ok(("citation graph".to_owned(), 24, SearchMode::Keyword)),
         );
     }
 
     #[test]
     fn search_rejects_short_query_and_unbounded_page() {
         assert_eq!(
-            validate_search(SearchParams {
+            validate_search(&SearchParams {
                 q: "x".to_owned(),
                 limit: Some(24),
+                ..SearchParams::default()
             }),
             Err("Search text must be between 2 and 240 characters."),
         );
         assert_eq!(
-            validate_search(SearchParams {
+            validate_search(&SearchParams {
                 q: "citation graph".to_owned(),
                 limit: Some(51),
+                ..SearchParams::default()
             }),
             Err("Result limit must be between 1 and 50."),
         );
+    }
+
+    #[test]
+    fn approximate_evaluation_requires_hybrid_search() {
+        assert_eq!(
+            validate_search(&SearchParams {
+                q: "citation graph".to_owned(),
+                mode: Some(SearchMode::Semantic),
+                evaluate_approximate: Some(true),
+                ..SearchParams::default()
+            }),
+            Err("Approximate retrieval evaluation is available only in hybrid mode.")
+        );
+        assert!(
+            validate_search(&SearchParams {
+                q: "citation graph".to_owned(),
+                mode: Some(SearchMode::Hybrid),
+                evaluate_approximate: Some(true),
+                ..SearchParams::default()
+            })
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn approximate_recall_compares_candidate_ids_to_exact_neighbors() {
+        assert_eq!(
+            recall_at_k(
+                &["a".to_owned(), "c".to_owned()],
+                &["a".to_owned(), "b".to_owned()],
+            ),
+            Some(0.5),
+        );
+        assert_eq!(recall_at_k(&[], &[]), None);
     }
 
     #[test]
@@ -1757,6 +2355,10 @@ mod tests {
                 .is_some()
         );
         assert!(contract["paths"]["/api/v1/search"]["get"]["responses"]["200"]["headers"]["X-Request-Id"].is_object());
+        assert!(
+            contract["components"]["schemas"]["SearchResponse"]["properties"]["retrieval"]
+                .is_object()
+        );
         assert!(
             contract["components"]["schemas"]["CitationEvidenceResponse"]["properties"]
                 .get("sourceCoverage")

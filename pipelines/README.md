@@ -54,6 +54,17 @@ devices or runtimes. PostgreSQL needs the `vector` extension; the indexed
 Compose database image includes it. Each distinct model, adapter, representation,
 preprocessing, and dimension combination has a separate embedding space.
 
+The optional query encoder uses the SPECTER2 adhoc-query adapter alongside the
+document proximity adapter. It follows the [SPECTER2 search-task guidance](https://github.com/allenai/SPECTER2#huggingface), using `allenai/specter2_adhoc_query` pinned to revision `3f4448817028388648a74349ece07af4518ec5bd` for raw queries and the document space's pinned proximity adapter for candidates. Run it locally with:
+
+```bash
+uv run --project pipelines --extra embeddings evidencegraph-pipeline \
+  serve-query-embeddings --host 127.0.0.1 --port 8081 --device auto
+```
+
+Set `SPECTER2_QUERY_URL` for the API process. Compose can start both the indexed
+stack and the encoder with `make compose-semantic`.
+
 For reproducible subsets or incremental expansions, use a TOML profile with
 `openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
 For bounded compressed snapshot selections, use `openalex-snapshot`; see the

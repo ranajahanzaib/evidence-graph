@@ -48,6 +48,33 @@ To use the separately running API with `pnpm preview`, set
 PostgreSQL is unavailable, the Worker falls back to live OpenAlex search when
 the request can be served by that source.
 
+Semantic and hybrid retrieval require the indexed stack and the query encoder.
+Start both Compose profiles with:
+
+```bash
+docker compose --profile indexed --profile semantic up --build
+```
+
+The first start downloads the pinned query adapter and
+base weights and may take several minutes. Query mode falls back to keyword
+retrieval when the encoder or a compatible document embedding space is
+unavailable. The API response identifies the mode used and why a fallback
+occurred.
+
+The UI offers keyword, semantic exact-cosine, and hybrid retrieval. Hybrid
+search combines the approximate vector candidate list with keyword ranks using
+reciprocal rank fusion, then exactly reranks vector candidates. `cosineSimilarity`
+and `keywordScore` are ranking signals on different scales; neither is a
+calibrated probability. Metadata filters for year, type, open access, abstract,
+full text, and retraction status apply before candidate ranking.
+Filtered HNSW scans use iterative scanning when supported by the installed
+vector extension, with a raised search breadth to reduce short result pages.
+
+To compare one hybrid request's approximate candidate set with exact neighbors,
+call the API with `mode=hybrid&evaluate_approximate=true`. The response reports
+candidate recall@K for that query. This opt-in path performs an exact full scan
+and is intended for evaluation, not routine search traffic.
+
 ## Acquire and publish OpenAlex records
 
 For API limits, output artifacts, resume behavior, and publication steps, see
@@ -75,20 +102,21 @@ local Worker. The Cloudflare guide explains the hosted Worker secret.
 | `WEB_ORIGIN`, `PORT`, `RUST_LOG`                    | Axum API                        | CORS origin, listen port, and tracing filter.                                                                     |
 | `OPENALEX_API_KEY`, `OPENALEX_MAILTO`               | Worker and acquisition pipeline | Optional provider authentication/contact. Keep the key in `.dev.vars` locally and as a Worker secret when hosted. |
 | `EVIDENCEGRAPH_API_URL`                             | Worker                          | Optional indexed API base URL; Compose's indexed target configures its internal service address.                  |
+| `SPECTER2_QUERY_URL`                                | Axum API                         | Query encoder HTTP endpoint; Compose targets its optional query-encoder service.                                  |
 
 Search defaults to the most recently published dataset release; no environment
 override selects an older release. Search limits are 1–50 works. Worker
 relationship expansion is capped at 50 works and offset 200. API logging is
-controlled by `RUST_LOG`. The current project does not implement embeddings,
-model/device settings, or per-run batch configuration; no inactive placeholders
-are included in the environment files.
-Resource requirements for larger indexed datasets or vector workloads are
-unknown because those profiles are not implemented or measured.
+controlled by `RUST_LOG`. Document embedding generation and publication are
+available through the pipeline's optional `embeddings` extra; model revisions,
+runtime, batches, and preprocessing are recorded in each artifact manifest.
+Resource requirements for larger indexed datasets and vector workloads remain
+unknown because they have not been measured.
 
 Current Make targets are `setup`, `dev`, `api`, `migrate`, `ingest`, `publish`,
 `lint`, `typecheck`, `test`, `format`, `build`, `compose-up`,
-`compose-indexed`, `compose-down`, and `clean`. `clean` removes generated web
-and Rust build output. It does not delete acquisition data or the Compose
-database volume. Resolve, citation, embedding, analytics, index, seed,
-validation, and benchmark commands are not available until those capabilities
-are implemented.
+`compose-indexed`, `compose-semantic`, `compose-down`, and `clean`. `clean`
+removes generated web and Rust build output. It does not delete acquisition data
+or the Compose database volume. Resolve, citation, analytics, seed, validation,
+and benchmark commands are not available until those capabilities are
+implemented.

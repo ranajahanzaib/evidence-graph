@@ -226,7 +226,7 @@ The Rust API exposes versioned, bounded endpoints:
 | `GET`  | `/health`                                                                                            | Process liveness check.                                        |
 | `GET`  | `/ready`                                                                                             | Database readiness check.                                      |
 | `GET`  | `/openapi.json`                                                                                      | OpenAPI 3.1 contract for the implemented API.                  |
-| `GET`  | `/api/v1/search?q={query}&limit={1..50}`                                                             | Indexed text search across titles and abstracts.               |
+| `GET`  | `/api/v1/search?q={query}&limit={1..50}&mode={keyword\|semantic\|hybrid}`                          | Keyword, exact semantic, or hybrid search with ranking evidence. |
 | `GET`  | `/api/v1/works/{id}/relationships?direction={references\|citations}&limit={1..50}&cursor={cursor}` | Cursor-paged one-hop citation expansion within the indexed release. |
 
 Relationship pages also accept the legacy bounded `offset` parameter. See the
@@ -234,7 +234,7 @@ Relationship pages also accept the legacy bounded `offset` parameter. See the
 
 The Cloudflare Worker provides same-origin proxy routes:
 
-- `GET /api/search?q=...&limit=...`: Queries OpenAlex live, or tries `$EVIDENCEGRAPH_API_URL` first when set and falls back to OpenAlex on failure.
+- `GET /api/search?q=...&limit=...&mode=...`: Uses indexed keyword, semantic, or hybrid retrieval when available, with clear keyword fallback to OpenAlex.
 - `GET /api/relationships?workId=...&direction=...&limit=...&offset=...`: Bounded relationship lookup for references or citations.
 
 ---

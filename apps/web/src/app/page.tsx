@@ -93,6 +93,22 @@ type SearchResponse = {
   total: number | null;
   page?: number;
   perPage?: number;
+  retrieval?: {
+    requestedMode: "keyword" | "semantic" | "hybrid";
+    usedMode: string;
+    reason?: string;
+    method: string;
+    embeddingSpaceId?: string;
+    evaluation?: { metric: string; k: number; value: number };
+  };
+  rankingEvidence?: Array<{
+    workId: string;
+    keywordRank?: number;
+    semanticRank?: number;
+    keywordScore?: number;
+    cosineSimilarity?: number;
+    rrfScore?: number;
+  }>;
   works: Work[];
 };
 
@@ -1323,6 +1339,26 @@ export default function Home() {
                 )}
               </button>
             </div>
+            <label className="search-mode-control">
+              Retrieval mode
+              <select
+                value={searchFilters.retrievalMode}
+                onChange={(event) => {
+                  const next = {
+                    ...searchFilters,
+                    retrievalMode: event.target.value as SearchFilters["retrievalMode"],
+                    page: 1,
+                  };
+                  setSearchFilters(next);
+                  if (query.trim().length >= 2) void runSearch(query, 1, next);
+                  else writeSearchUrl(query, next);
+                }}
+              >
+                <option value="keyword">Keyword</option>
+                <option value="semantic">Semantic (exact)</option>
+                <option value="hybrid">Hybrid</option>
+              </select>
+            </label>
             <div className="search-under">
               <span>Try a topic</span>
               {suggestions.map((suggestion) => (
@@ -1884,6 +1920,30 @@ export default function Home() {
             ) : null}
             {response && !loading && pageWorks.length > 0 && response.total !== null && response.total > ((searchFilters.page - 1) * (response.perPage ?? 24) + pageWorks.length) && pageWorks.length < (response.perPage ?? 24) ? (
               <p className="search-coverage-notice" role="status">The provider reports additional matching records beyond those returned on this page. Some results may be unavailable in the current source response.</p>
+            ) : null}
+            {response && !loading && response.retrieval ? (
+              <div className="search-retrieval-status" role="status">
+                <p><strong>Retrieval: {response.retrieval.usedMode}</strong> · {response.retrieval.method}</p>
+                {response.retrieval.reason ? <p>{response.retrieval.reason}</p> : null}
+                {response.retrieval.evaluation ? <p>Approximate candidate recall@{response.retrieval.evaluation.k}: {(response.retrieval.evaluation.value * 100).toFixed(1)}% (measured against exact neighbors for this query).</p> : null}
+                {response.rankingEvidence?.length ? (
+                  <details>
+                    <summary>Ranking evidence for returned works</summary>
+                    <ul>
+                      {response.rankingEvidence.slice(0, 8).map((evidence) => (
+                        <li key={evidence.workId}>
+                          {shortId(evidence.workId)}: {evidence.keywordRank ? `keyword rank ${evidence.keywordRank}` : "no keyword match"}
+                          {evidence.semanticRank ? ` · semantic rank ${evidence.semanticRank}` : ""}
+                          {evidence.keywordScore !== undefined ? ` · keyword score ${evidence.keywordScore.toFixed(4)}` : ""}
+                          {evidence.cosineSimilarity !== undefined ? ` · cosine ${evidence.cosineSimilarity.toFixed(4)}` : ""}
+                          {evidence.rrfScore !== undefined ? ` · RRF ${evidence.rrfScore.toFixed(4)}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                    <p>Scores are ranking signals, not calibrated probabilities. Keyword and cosine scores use different scales.</p>
+                  </details>
+                ) : null}
+              </div>
             ) : null}
             {loading ? (
               <div className="loading-state" role="status" aria-live="polite">

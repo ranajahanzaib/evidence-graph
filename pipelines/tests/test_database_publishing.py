@@ -70,6 +70,13 @@ def _release(
 )
 def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> None:
     _migrate()
+    with psycopg.connect(DATABASE_URL or "") as connection:
+        assert connection.execute(
+            "SELECT extname FROM pg_extension WHERE extname = 'vector'"
+        ).fetchone() == ("vector",)
+        assert connection.execute(
+            "SELECT indexname FROM pg_indexes WHERE indexname = 'work_embeddings_cosine_hnsw_idx'"
+        ).fetchone() == ("work_embeddings_cosine_hnsw_idx",)
     release = _release(
         tmp_path / "release",
         "integration-release",

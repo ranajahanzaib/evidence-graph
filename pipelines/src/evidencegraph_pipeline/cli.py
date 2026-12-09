@@ -27,6 +27,7 @@ from evidencegraph_pipeline.publishing import (
     publish_semanticscholar_release,
     write_publish_report,
 )
+from evidencegraph_pipeline.query_embeddings import serve_query_embeddings
 from evidencegraph_pipeline.semanticscholar import (
     acquire_semanticscholar,
     import_semanticscholar_jsonl,
@@ -36,6 +37,20 @@ app = typer.Typer(
     no_args_is_help=True, help="EvidenceGraph data acquisition and validation tools"
 )
 console = Console()
+
+
+@app.command("serve-query-embeddings")
+def serve_query_embedding_service(
+    host: str = typer.Option("127.0.0.1", help="Bind address for the query encoder."),
+    port: int = typer.Option(8081, min=1, max=65535),
+    device: str = typer.Option("auto", help="auto, cpu, cuda, or mps."),
+) -> None:
+    try:
+        console.print(f"Query embedding endpoint: http://{host}:{port}/embed")
+        serve_query_embeddings(host, port, device)
+    except (ValueError, TypeError, RuntimeError, OSError) as error:
+        console.print(f"[red]Query embedding service failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
 
 
 @app.command("embed-specter2")

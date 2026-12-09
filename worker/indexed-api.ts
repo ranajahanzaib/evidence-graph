@@ -21,6 +21,22 @@ export interface IndexedSearchResponse {
   retrievedAt: string;
   datasetReleaseId: string | null;
   total: number | null;
+  retrieval: {
+    requestedMode: "keyword" | "semantic" | "hybrid";
+    usedMode: string;
+    reason?: string;
+    method: string;
+    embeddingSpaceId?: string;
+    evaluation?: { metric: string; k: number; value: number };
+  };
+  rankingEvidence: Array<{
+    workId: string;
+    keywordRank?: number;
+    semanticRank?: number;
+    keywordScore?: number;
+    cosineSimilarity?: number;
+    rrfScore?: number;
+  }>;
   works: IndexedWork[];
 }
 
@@ -75,12 +91,26 @@ export function fetchIndexedSearch(
   apiBase: string,
   query: string,
   limit: number,
-  signal: AbortSignal,
+  options: {
+    mode: "keyword" | "semantic" | "hybrid";
+    publicationType: string;
+    openAccess: string;
+    hasAbstract: string;
+    hasFullText: string;
+    retracted: string;
+    signal: AbortSignal;
+  },
 ) {
   const url = new URL("/api/v1/search", apiBase);
   url.searchParams.set("q", query);
   url.searchParams.set("limit", String(limit));
-  return requestJson<IndexedSearchResponse>(url.toString(), signal);
+  url.searchParams.set("mode", options.mode);
+  if (options.publicationType) url.searchParams.set("publication_type", options.publicationType);
+  for (const [source, target] of [["openAccess", "open_access"], ["hasAbstract", "has_abstract"], ["hasFullText", "has_full_text"], ["retracted", "retracted"]] as const) {
+    const value = options[source];
+    if (value === "true" || value === "false") url.searchParams.set(target, value);
+  }
+  return requestJson<IndexedSearchResponse>(url.toString(), options.signal);
 }
 
 export function fetchIndexedRelationships(
