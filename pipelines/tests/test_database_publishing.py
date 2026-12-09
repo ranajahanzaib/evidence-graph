@@ -137,7 +137,7 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
                 "c" * 40,
                 "test vector",
                 json.dumps({"normalization": "none"}),
-                3,
+                768,
                 "CC0 test",
             ),
         )
@@ -162,20 +162,19 @@ def test_migrations_and_openalex_publish_are_transactional(tmp_path: Path) -> No
                 generated_at,
             ),
         )
-        for work_id, vector in (
-            ("fixture-work-1", "[1,0,0]"),
-            ("fixture-work-2", "[0,1,0]"),
-        ):
+        for work_id, axis in (("fixture-work-1", 0), ("fixture-work-2", 1)):
+            vector = [0.0] * 768
+            vector[axis] = 1.0
             connection.execute(
                 """INSERT INTO work_embeddings (
                        work_id, embedding_space_id, dimension, embedding,
                        dataset_release_id, source_id, source_license,
                        generation_run_id, generated_at
-                   ) VALUES (%s, %s, 3, %s::vector, %s, %s, %s, %s, %s)""",
+                   ) VALUES (%s, %s, 768, %s::vector, %s, %s, %s, %s, %s)""",
                 (
                     work_id,
                     space_id,
-                    vector,
+                    "[" + ",".join(str(value) for value in vector) + "]",
                     "integration-release",
                     work_id,
                     "CC0 test",
