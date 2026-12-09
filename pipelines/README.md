@@ -25,6 +25,15 @@ The complete artifact, resume, and database publication workflow is documented
 in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
 commands currently provided by the pipeline CLI.
 
+Identity resolution can be evaluated against a caller-maintained JSONL file of
+reviewed same-work and different-work pairs. The file begins with a provenance
+manifest containing its source release IDs, retrieval date, license, and review
+method. Each pair includes reviewer, review date, and evidence references. The
+CLI validates the resolver artifact digests and label references, then writes a
+versioned report with pairwise metrics and labeled-record unresolved rates.
+See the [research workflow guide](../docs/research-workflows.md#evaluate-identity-links-against-reviewed-labels)
+for the input schema and command example. Results describe only supplied labels.
+
 ## Generate and publish SPECTER2 embeddings
 
 Install the optional model dependencies, then generate a checkpointed artifact

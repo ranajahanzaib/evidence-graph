@@ -22,7 +22,8 @@ they never create links or groups. Unicode titles are preserved without
 transliteration or inferred translation equivalence. The output includes
 separate JSONL files for exact links, review candidates, unresolved records,
 and exact identity groups, with a manifest and quality report scoped only to the
-provided inputs. No accuracy or corpus-coverage metrics are inferred.
+provided inputs. No accuracy or corpus-coverage metrics are inferred unless a
+caller supplies reviewed pair labels to the identity evaluator below.
 
 Example, after acquiring completed source releases:
 
@@ -41,6 +42,33 @@ works. The generated artifact is reviewable output; it does not rewrite
 database work IDs or merge citation edges. Citation target resolution remains
 source-scoped to acquired OpenAlex work IDs. Unresolved reference IDs retain
 their provider and release provenance.
+
+### Evaluate identity links against reviewed labels
+
+The evaluator accepts a caller-maintained JSONL file. Its first row is a
+provenance manifest; later rows are reviewed pairs. Preserve actual release IDs,
+retrieval date, license, reviewer, review date, and evidence references. Do not
+use the example placeholders as records or observed labels.
+
+```json
+{"record_type":"manifest","schema_version":1,"dataset_id":"review-set-id","source_release_ids":["release-id"],"retrieved_at":"2026-01-01T00:00:00Z","license":"license identifier or note","review_method":"describe the review method"}
+{"record_type":"pair_label","left_record_ref":"provider::source-id-1","right_record_ref":"provider::source-id-2","same_work":true,"reviewer":"reviewer-id","reviewed_at":"2026-01-02T00:00:00Z","evidence":"cite the reviewed identifier or source evidence"}
+```
+
+Run the evaluator against a completed identity artifact:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline evaluate-identities \
+  --resolution data/derived/identity-resolution \
+  --labels data/evaluation/reviewed-pairs.jsonl \
+  --output data/evaluation/identity-report.json
+```
+
+The report records hashes for the labels and resolver manifest, pairwise
+precision, recall, F1, confusion counts, and unresolved-record rate with their
+denominators. Metrics cover only the supplied reviewed pairs and records; they
+do not estimate corpus-wide quality. The evaluator does not create labels or
+claim results for retrieval or discovery workflows.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,
