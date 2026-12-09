@@ -22,12 +22,16 @@ import {
   Search,
   Sparkles,
   Sun,
+  Upload,
+  Plus,
+  Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { FormEvent } from "react";
 import type Sigma from "sigma";
 import { extremityArrow, layerPlain, pathLine } from "sigma/rendering";
-import { ResearchCharts, WorkDataTable } from "./research-charts";
+import { ResearchCharts, WorkDataTable, type ChartMode } from "./research-charts";
 import { PaperProfile } from "./paper-profile";
 import { EntityProfile } from "./entity-profile";
 import {
@@ -46,6 +50,18 @@ import {
   MAX_EXPORT_WORKS,
   type ExportWork,
 } from "./export-formats";
+import {
+  encodeWorkspaceLibrary,
+  getEmptyWorkspaceLibrarySnapshot,
+  getWorkspaceLibrarySnapshot,
+  MAX_WORKSPACE_FILE_BYTES,
+  parseWorkspaceLibrary,
+  subscribeWorkspaceLibrary,
+  type LocalCollection,
+  type LocalWorkspaceLibrary,
+  type SavedWorkspace,
+  writeWorkspaceLibrary,
+} from "./workspace-storage";
 
 type Work = {
   id: string;
@@ -129,6 +145,35 @@ const suggestions = [
   "CRISPR gene editing",
 ];
 const shortId = (id: string) => id.split("/").at(-1) ?? id;
+type CameraView = { x: number; y: number; ratio: number; angle: number };
+type GraphNodePosition = { id: string; x: number; y: number };
+type SavedGraphLayout = { selectedId: string | null; nodes: GraphNodePosition[] };
+const DEFAULT_CAMERA: CameraView = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
+function deriveGraphNodeLayout(works: Work[], selectedId: string | null): GraphNodePosition[] {
+  const selected = works.find((work) => work.id === selectedId);
+  const neighborIds = new Set(selected?.referencedWorks ?? []);
+  works.forEach((work) => { if (work.referencedWorks.includes(selectedId ?? "")) neighborIds.add(work.id); });
+  const neighbors = works.filter((work) => work.id !== selectedId && neighborIds.has(work.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const others = works.filter((work) => work.id !== selectedId && !neighborIds.has(work.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const positions = new Map<string, GraphNodePosition>();
+  const placeOnRing = (group: Work[], radius: number, phase: number) => group.forEach((work, index) => {
+    const angle = (index / group.length) * Math.PI * 2 + phase;
+    positions.set(work.id, { id: work.id, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+  });
+  if (selected) {
+    positions.set(selected.id, { id: selected.id, x: 0, y: 0 });
+    placeOnRing(neighbors, 175, -Math.PI / 2);
+    placeOnRing(others, 320, -Math.PI / 2);
+  } else {
+    const ordered = [...works].sort((a, b) => a.id.localeCompare(b.id));
+    const radius = ordered.length === 1 ? 0 : 160;
+    ordered.forEach((work, index) => {
+      const angle = (index / ordered.length) * Math.PI * 2 - Math.PI / 2;
+      positions.set(work.id, { id: work.id, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius });
+    });
+  }
+  return works.map((work) => positions.get(work.id)!).filter(Boolean);
+}
 const doiUrl = (doi: string | null) => {
   if (!doi) return null;
   if (/^https?:\/\//i.test(doi)) {
@@ -180,11 +225,17 @@ function GraphCanvas({
   selectedId,
   onSelect,
   dark,
+  cameraState,
+  onCameraStateChange,
+  savedLayout,
 }: {
   works: Work[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   dark: boolean;
+  cameraState: CameraView;
+  onCameraStateChange: (state: CameraView) => void;
+  savedLayout: SavedGraphLayout | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<Sigma | null>(null);
@@ -199,55 +250,19 @@ function GraphCanvas({
       );
       if (cancelled || !host.current) return;
       graph = new DirectedGraph();
-      const selected = works.find((work) => work.id === selectedId);
-      const neighborIds = new Set(selected?.referencedWorks ?? []);
+      const computedLayout = deriveGraphNodeLayout(works, selectedId);
+      const canRestoreLayout = savedLayout?.selectedId === selectedId && savedLayout.nodes.length === works.length && works.every((work) => savedLayout.nodes.some((node) => node.id === work.id));
+      const nodePositions = new Map((canRestoreLayout ? savedLayout!.nodes : computedLayout).map((node) => [node.id, node]));
       works.forEach((work) => {
-        if (work.referencedWorks.includes(selectedId ?? "")) {
-          neighborIds.add(work.id);
-        }
+        const position = nodePositions.get(work.id)!;
+        graph!.addNode(work.id, {
+          x: position.x,
+          y: position.y,
+          size: work.id === selectedId ? 5 : 2,
+          color: work.id === selectedId ? "#d7774a" : dark ? "#89ad9c" : "#668b81",
+          label: work.title,
+        });
       });
-      const neighbors = works
-        .filter((work) => work.id !== selectedId && neighborIds.has(work.id))
-        .sort((a, b) => a.id.localeCompare(b.id));
-      const others = works
-        .filter((work) => work.id !== selectedId && !neighborIds.has(work.id))
-        .sort((a, b) => a.id.localeCompare(b.id));
-      const placeOnRing = (group: Work[], radius: number, phase: number) => {
-        group.forEach((work, index) => {
-          const angle = (index / group.length) * Math.PI * 2 + phase;
-          graph!.addNode(work.id, {
-            x: Math.cos(angle) * radius,
-            y: Math.sin(angle) * radius,
-            size: 2,
-            color: dark ? "#89ad9c" : "#668b81",
-            label: work.title,
-          });
-        });
-      };
-      if (selected) {
-        graph.addNode(selected.id, {
-          x: 0,
-          y: 0,
-          size: 5,
-          color: "#d7774a",
-          label: selected.title,
-        });
-        placeOnRing(neighbors, 175, -Math.PI / 2);
-        placeOnRing(others, 320, -Math.PI / 2);
-      } else {
-        const ordered = [...works].sort((a, b) => a.id.localeCompare(b.id));
-        const radius = ordered.length === 1 ? 0 : 160;
-        ordered.forEach((work, index) => {
-          const angle = (index / ordered.length) * Math.PI * 2 - Math.PI / 2;
-          graph!.addNode(work.id, {
-            x: Math.cos(angle) * radius,
-            y: Math.sin(angle) * radius,
-            size: 2,
-            color: dark ? "#89ad9c" : "#668b81",
-            label: work.title,
-          });
-        });
-      }
       const edgeAlpha =
         works.length > 48 ? 0.11 : works.length > 24 ? 0.18 : 0.3;
       const edgeColor = dark
@@ -297,6 +312,8 @@ function GraphCanvas({
           ],
         },
       });
+      instance.getCamera().setState(cameraState);
+      instance.getCamera().on("updated", (state) => onCameraStateChange({ x: state.x, y: state.y, ratio: state.ratio, angle: state.angle }));
       instance.on("clickNode", ({ node }) => onSelect(node));
       renderer.current = instance;
     };
@@ -307,7 +324,7 @@ function GraphCanvas({
       renderer.current = null;
       graph?.clear();
     };
-  }, [works, selectedId, onSelect, dark]);
+  }, [works, selectedId, onSelect, dark, cameraState, onCameraStateChange, savedLayout]);
 
   if (!works.length) {
     return (
@@ -385,6 +402,28 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [showAbstract, setShowAbstract] = useState(false);
   const [dark, setDark] = useState(false);
+  const workspaceLibrary = useSyncExternalStore(subscribeWorkspaceLibrary, getWorkspaceLibrarySnapshot, getEmptyWorkspaceLibrarySnapshot);
+  const [chartMode, setChartMode] = useState<ChartMode>("network");
+  const [savedGraphLayout, setSavedGraphLayout] = useState<SavedGraphLayout | null>(null);
+  const [, setGraphCameraRevision] = useState(0);
+  const graphCameraRef = useRef<CameraView>(DEFAULT_CAMERA);
+  const onGraphCameraChange = useCallback((state: CameraView) => { graphCameraRef.current = state; }, []);
+  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
+  const setWorkspaceLibrary = (update: LocalWorkspaceLibrary | ((library: LocalWorkspaceLibrary) => LocalWorkspaceLibrary)) => {
+    try {
+      const previous = getWorkspaceLibrarySnapshot();
+      writeWorkspaceLibrary(window.localStorage, typeof update === "function" ? update(previous) : update);
+      return true;
+    } catch {
+      setWorkspaceMessage("Local storage is full. Export a workspace file or remove old sessions.");
+      return false;
+    }
+  };
+  const [newCollectionName, setNewCollectionName] = useState("");
+  const [newCollectionTags, setNewCollectionTags] = useState("");
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [collectionSort, setCollectionSort] = useState<"updated" | "name" | "tag">("updated");
+  const workspaceFileInput = useRef<HTMLInputElement>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [searchFilters, setSearchFilters] = useState<SearchFilters>(defaultSearchFilters);
   const [notice, setNotice] = useState<string | null>(null);
@@ -739,6 +778,150 @@ export default function Home() {
     setExportNotice(`Downloaded ${artifact.filename}.`);
   };
 
+  const workspaceSnapshot = () => ({
+    query,
+    response,
+    expandedWorks,
+    expansionInfo,
+    selectedId,
+    comparisonIds,
+    searchFilters,
+    chartMode,
+    dark,
+    graphLayout: "selected-centered-ring-v1",
+    graphNodes: deriveGraphNodeLayout(visibleWorks, selectedId),
+    graphNodeIds: visibleWorks.map((work) => work.id),
+    graphEdges: visibleWorks.flatMap((work) => work.referencedWorks.filter((id) => visibleWorks.some((candidate) => candidate.id === id)).map((id) => [work.id, id])),
+    graphCamera: graphCameraRef.current,
+    relationshipTypes: ["citation"],
+    timelineState: { chartMode, filters: searchFilters },
+    annotations: workspaceLibrary.collections.flatMap((collection) => collection.works.filter((work) => work.note).map((work) => ({ collectionId: collection.id, workId: work.id, note: work.note }))),
+    datasetReleaseId: response?.datasetReleaseId ?? null,
+    source: response?.source ?? null,
+    retrievedAt: response?.retrievedAt ?? null,
+  });
+
+  const restoreWorkspace = (workspace: SavedWorkspace) => {
+    const snapshot = workspace.snapshot;
+    const savedResponse = snapshot.response;
+    const savedFilters = snapshot.searchFilters;
+    if (
+      typeof snapshot.query !== "string" || snapshot.query.length > 240 ||
+      !savedResponse || typeof savedResponse !== "object" || Array.isArray(savedResponse) ||
+      !Array.isArray((savedResponse as Record<string, unknown>).works) ||
+      ((savedResponse as Record<string, unknown>).works as unknown[]).length > 500 ||
+      !savedFilters || typeof savedFilters !== "object" || Array.isArray(savedFilters)
+    ) {
+      setWorkspaceMessage("This saved session is invalid or exceeds the restore limits.");
+      return;
+    }
+    const works = (savedResponse as Record<string, unknown>).works as unknown[];
+    if (works.some((work) => !work || typeof work !== "object" || typeof (work as Record<string, unknown>).id !== "string" || typeof (work as Record<string, unknown>).title !== "string" || !Array.isArray((work as Record<string, unknown>).referencedWorks))) {
+      setWorkspaceMessage("This saved session contains invalid publication records.");
+      return;
+    }
+    const restoredFilters = savedFilters as SearchFilters;
+    const filterError = validateSearchFilters(restoredFilters);
+    if (filterError) {
+      setWorkspaceMessage(`This saved session has invalid search filters: ${filterError}`);
+      return;
+    }
+    setQuery(snapshot.query);
+    setResponse(savedResponse as SearchResponse);
+    setExpandedWorks(Array.isArray(snapshot.expandedWorks) ? snapshot.expandedWorks as Work[] : []);
+    setExpansionInfo(snapshot.expansionInfo && typeof snapshot.expansionInfo === "object" ? snapshot.expansionInfo as Record<string, ExpansionInfo> : {});
+    setSelectedId(typeof snapshot.selectedId === "string" ? snapshot.selectedId : null);
+    setComparisonIds(Array.isArray(snapshot.comparisonIds) ? snapshot.comparisonIds.filter((id): id is string => typeof id === "string").slice(0, 4) : []);
+    setSearchFilters(restoredFilters);
+    setChartMode(typeof snapshot.chartMode === "string" ? snapshot.chartMode as ChartMode : "network");
+    setDark(snapshot.dark === true);
+    setSavedGraphLayout({ selectedId: typeof snapshot.selectedId === "string" ? snapshot.selectedId : null, nodes: snapshot.graphNodes as GraphNodePosition[] });
+    const restoredCamera = snapshot.graphCamera as CameraView;
+    graphCameraRef.current = restoredCamera;
+    setGraphCameraRevision((revision) => revision + 1);
+    setError(null);
+    setWorkspaceMessage(`Restored “${workspace.name}” from ${workspace.savedAt}.`);
+    window.setTimeout(() => setWorkspaceMessage(null), 4000);
+  };
+
+  const createCollection = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newCollectionName.trim();
+    if (!name || name.length > 100 || workspaceLibrary.collections.length >= 50) {
+      setWorkspaceMessage("Collection names must be 1–100 characters; the local limit is 50 collections.");
+      return;
+    }
+    const tags = [...new Set(newCollectionTags.split(",").map((tag) => tag.trim()).filter(Boolean))];
+    if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
+      setWorkspaceMessage("Collections support up to 20 tags, each no longer than 40 characters.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const collection: LocalCollection = { id: crypto.randomUUID(), name, tags, createdAt: now, updatedAt: now, works: [] };
+    if (!setWorkspaceLibrary((library) => ({ ...library, collections: [...library.collections, collection] }))) return;
+    setNewCollectionName("");
+    setNewCollectionTags("");
+    setWorkspaceMessage(`Created collection “${name}”.`);
+  };
+
+  const addWorkToCollection = (collection: LocalCollection) => {
+    if (!selected) return;
+    if (collection.works.some((work) => work.id === selected.id)) {
+      setWorkspaceMessage("This work is already in the collection.");
+      return;
+    }
+    if (collection.works.length >= 500) {
+      setWorkspaceMessage("A collection can contain at most 500 works.");
+      return;
+    }
+    const now = new Date().toISOString();
+    if (!setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.map((item) => item.id === collection.id ? { ...item, updatedAt: now, works: [...item.works, { id: selected.id, title: selected.title, note: "", sourceId: selected.sourceId ?? null, source: response?.source ?? null, retrievedAt: response?.retrievedAt ?? null, datasetReleaseId: response?.datasetReleaseId ?? null, licenseNote: null }] } : item) }))) return;
+    setWorkspaceMessage(`Added “${selected.title}” to “${collection.name}”.`);
+  };
+
+  const saveWorkspace = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newWorkspaceName.trim();
+    if (!name || name.length > 100) {
+      setWorkspaceMessage("Saved session names must be 1–100 characters.");
+      return;
+    }
+    const workspace: SavedWorkspace = { id: crypto.randomUUID(), name, savedAt: new Date().toISOString(), snapshot: workspaceSnapshot() };
+    if (!setWorkspaceLibrary((library) => ({ ...library, workspaces: [workspace, ...library.workspaces].slice(0, 50) }))) return;
+    setNewWorkspaceName("");
+    setWorkspaceMessage(`Saved “${name}”.`);
+  };
+
+  const exportWorkspaceLibrary = () => {
+    try {
+      const data = encodeWorkspaceLibrary(workspaceLibrary);
+      const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "evidencegraph-workspaces.json";
+      link.click();
+      URL.revokeObjectURL(url);
+      setWorkspaceMessage("Exported collections and saved sessions as JSON.");
+    } catch (reason) {
+      setWorkspaceMessage(reason instanceof Error ? reason.message : "Workspace export failed.");
+    }
+  };
+
+  const importWorkspaceFile = async (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_WORKSPACE_FILE_BYTES) {
+      setWorkspaceMessage("Workspace files are limited to 5 MB.");
+      return;
+    }
+    try {
+      const imported = parseWorkspaceLibrary(JSON.parse(await file.text()));
+      if (!setWorkspaceLibrary(imported)) return;
+      setWorkspaceMessage(`Imported ${imported.collections.length} collections and ${imported.workspaces.length} saved sessions.`);
+    } catch (reason) {
+      setWorkspaceMessage(reason instanceof Error ? reason.message : "Workspace file could not be imported.");
+    }
+  };
+
   const saveTextArtifact = (filename: string, content: string, mimeType: string) => {
     const file = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(file);
@@ -933,14 +1116,76 @@ export default function Home() {
         </nav>
         <div className="side-divider" />
         <div className="sidebar-label">YOUR LIBRARY</div>
-        <div className="library-empty">
-          <span className="library-icon">
-            <BookOpen size={16} />
-          </span>
-          <span>
-            <strong>No collections yet</strong>
-            <small>Workspace saving is not connected</small>
-          </span>
+        <div className="library-tools">
+          <div className="library-actions">
+            <span>{workspaceLibrary.collections.length} collections</span>
+            <select aria-label="Sort collections" value={collectionSort} onChange={(event) => setCollectionSort(event.target.value as "updated" | "name" | "tag")}>
+              <option value="updated">Recent</option>
+              <option value="name">Name</option>
+              <option value="tag">Tag</option>
+            </select>
+          </div>
+          <form className="library-form" onSubmit={createCollection}>
+            <label htmlFor="new-collection-name">New collection</label>
+            <input id="new-collection-name" value={newCollectionName} maxLength={100} onChange={(event) => setNewCollectionName(event.target.value)} placeholder="Collection name" />
+            <input aria-label="Collection tags, comma separated" value={newCollectionTags} maxLength={800} onChange={(event) => setNewCollectionTags(event.target.value)} placeholder="Tags (comma separated)" />
+            <button type="submit"><Plus size={13} /> Create</button>
+          </form>
+          <div className="library-list" role="group" aria-label="Collections">
+            {[...workspaceLibrary.collections].sort((a, b) => collectionSort === "name" ? a.name.localeCompare(b.name) : collectionSort === "tag" ? (a.tags[0] ?? "￿").localeCompare(b.tags[0] ?? "￿") || a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt)).map((collection) => (
+              <details className="library-collection" key={collection.id}>
+                <summary><BookOpen size={13} /><span>{collection.name}</span><small>{collection.works.length}</small></summary>
+                {collection.tags.length > 0 && <p className="collection-tags">{collection.tags.join(" · ")}</p>}
+                <div className="collection-actions">
+                  <button type="button" disabled={!selected} onClick={() => addWorkToCollection(collection)}>Add selected work</button>
+                  <button type="button" onClick={() => {
+                    const name = window.prompt("Rename collection", collection.name)?.trim();
+                    if (name && name.length <= 100) setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.map((item) => item.id === collection.id ? { ...item, name, updatedAt: new Date().toISOString() } : item) }));
+                  }}>Rename</button>
+                  <button type="button" onClick={() => {
+                    const raw = window.prompt("Edit tags (comma separated)", collection.tags.join(", "));
+                    if (raw !== null) {
+                      const tags = [...new Set(raw.split(",").map((tag) => tag.trim()).filter(Boolean))];
+                      if (tags.length > 20 || tags.some((tag) => tag.length > 40)) setWorkspaceMessage("Collections support up to 20 tags, each no longer than 40 characters.");
+                      else setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.map((item) => item.id === collection.id ? { ...item, tags, updatedAt: new Date().toISOString() } : item) }));
+                    }
+                  }}>Tags</button>
+                  <button type="button" onClick={() => {
+                    if (window.confirm(`Delete “${collection.name}” and its personal notes?`)) setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.filter((item) => item.id !== collection.id) }));
+                  }} aria-label={`Delete ${collection.name}`}><Trash2 size={13} /></button>
+                </div>
+                {collection.works.length === 0 ? <small className="collection-empty">No saved works yet.</small> : collection.works.map((work) => (
+                  <div className="collection-work" key={work.id}>
+                    <span title={work.id}>{work.title}</span>
+                    <textarea aria-label={`Personal note for ${work.title}`} maxLength={5000} placeholder="Personal note" value={work.note} onChange={(event) => setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.map((item) => item.id === collection.id ? { ...item, updatedAt: new Date().toISOString(), works: item.works.map((entry) => entry.id === work.id ? { ...entry, note: event.target.value } : entry) } : item) }))} />
+                    <button type="button" onClick={() => setWorkspaceLibrary((library) => ({ ...library, collections: library.collections.map((item) => item.id === collection.id ? { ...item, updatedAt: new Date().toISOString(), works: item.works.filter((entry) => entry.id !== work.id) } : item) }))}>Remove work</button>
+                  </div>
+                ))}
+              </details>
+            ))}
+          </div>
+          <details className="saved-sessions">
+            <summary>Saved sessions <small>{workspaceLibrary.workspaces.length}</small></summary>
+            <form className="library-form" onSubmit={saveWorkspace}>
+              <label htmlFor="new-session-name">Save current research view</label>
+              <input id="new-session-name" value={newWorkspaceName} maxLength={100} onChange={(event) => setNewWorkspaceName(event.target.value)} placeholder="Session name" />
+              <button type="submit" disabled={!response}><Plus size={13} /> Save session</button>
+            </form>
+            {workspaceLibrary.workspaces.map((workspace) => (
+              <div className="saved-session-item" key={workspace.id}>
+                <button type="button" onClick={() => restoreWorkspace(workspace)}>{workspace.name}<small>{new Date(workspace.savedAt).toLocaleDateString()}</small></button>
+                <button type="button" aria-label={`Delete ${workspace.name}`} onClick={() => setWorkspaceLibrary((library) => ({ ...library, workspaces: library.workspaces.filter((item) => item.id !== workspace.id) }))}><Trash2 size={13} /></button>
+              </div>
+            ))}
+            {workspaceLibrary.workspaces.length === 0 && <small className="collection-empty">No saved sessions yet.</small>}
+          </details>
+          <div className="workspace-file-actions">
+            <button type="button" onClick={exportWorkspaceLibrary}>Export workspace JSON</button>
+            <button type="button" onClick={() => workspaceFileInput.current?.click()}><Upload size={13} /> Import workspace JSON</button>
+            <input ref={workspaceFileInput} type="file" accept="application/json,.json" aria-label="Import workspace JSON file" hidden onChange={(event) => { void importWorkspaceFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+          </div>
+          <p className="workspace-storage-note">Saved only in this browser. Sessions preserve their source and release metadata.</p>
+          {workspaceMessage && <p className="workspace-message" role="status">{workspaceMessage}</p>}
         </div>
         <div className="sidebar-bottom">
           <div className="release-card">
@@ -1013,7 +1258,7 @@ export default function Home() {
             </div>
             <div className="export-control">
               <details className="export-menu">
-                <summary className="export-button">
+                <summary className="export-button" aria-label="Export results">
                   <FileDown size={15} /> Export results <ChevronDown size={13} />
                 </summary>
                 <div className="export-menu-content">
@@ -1133,6 +1378,8 @@ export default function Home() {
                 retrievedAt={response?.retrievedAt ?? null}
                 datasetReleaseId={response?.datasetReleaseId ?? null}
                 filters={describeSearchFilters(searchFilters)}
+                mode={chartMode}
+                onModeChange={setChartMode}
                 renderNetwork={() => (
                   <>
                     <div className="graph-wrap">
@@ -1141,6 +1388,9 @@ export default function Home() {
                         selectedId={selectedId}
                         onSelect={setSelectedId}
                         dark={dark}
+                        cameraState={graphCameraRef.current}
+                        onCameraStateChange={onGraphCameraChange}
+                        savedLayout={savedGraphLayout}
                       />
                       {response && (
                         <div className="graph-counter">
