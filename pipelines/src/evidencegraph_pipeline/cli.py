@@ -16,6 +16,7 @@ from evidencegraph_pipeline.embeddings import (
     generate_specter2_embeddings,
     publish_embeddings,
 )
+from evidencegraph_pipeline.identity_evaluation import evaluate_identity_resolution
 from evidencegraph_pipeline.identity_resolution import resolve_identity_releases
 from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
 from evidencegraph_pipeline.openalex import ingest_openalex
@@ -170,6 +171,35 @@ def resolve_identities(
         f"Source records: {report['source_records']}; exact links: {report['exact_resolved_pair_links']}; review candidates: {report['review_candidates']}; unresolved: {report['unresolved_records']}"
     )
     console.print(f"Identity report: {output / 'manifest.json'}")
+
+
+@app.command("evaluate-identities")
+def evaluate_identities(
+    resolution_dir: Path = typer.Option(
+        ..., "--resolution", exists=True, file_okay=False,
+        help="Completed identity-resolution artifact directory.",
+    ),
+    labels: Path = typer.Option(
+        ..., "--labels", exists=True, dir_okay=False,
+        help="Reviewed pair-label JSONL file with a provenance manifest record.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned evaluation report."
+    ),
+) -> None:
+    try:
+        report = evaluate_identity_resolution(resolution_dir, labels, output)
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Identity evaluation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    metrics = report["metrics"]
+    console.print(
+        f"Evaluation {report['evaluation_id']}; pairs: {metrics['pair_count']}; "
+        f"precision: {metrics['precision']['value']}; recall: {metrics['recall']['value']}; "
+        f"unresolved records: {metrics['unresolved_record_count']}/"
+        f"{metrics['labeled_record_count']}"
+    )
+    console.print(f"Evaluation report: {output}")
 
 
 @app.command("metadata-lookup")
