@@ -1,4 +1,5 @@
 export type SearchFilters = {
+  retrievalMode: "keyword" | "semantic" | "hybrid";
   identifier: string;
   authorId: string;
   venueId: string;
@@ -21,6 +22,7 @@ export type SearchFilters = {
 };
 
 export const defaultSearchFilters: SearchFilters = {
+  retrievalMode: "keyword",
   identifier: "",
   authorId: "",
   venueId: "",
@@ -53,12 +55,14 @@ const entityPatterns = {
 export function readSearchFilters(params: URLSearchParams): SearchFilters {
   const page = Number(params.get("page") ?? "1");
   const sort = params.get("sort");
+  const retrievalMode = params.get("mode");
   const view = params.get("view");
   const choice = (key: string): "any" | "true" | "false" => {
     const value = params.get(key);
     return value === "true" || value === "false" ? value : "any";
   };
   return {
+    retrievalMode: retrievalMode === "semantic" || retrievalMode === "hybrid" ? retrievalMode : "keyword",
     identifier: params.get("doi") ?? "",
     authorId: params.get("author") ?? "",
     venueId: params.get("venue") ?? "",
@@ -110,6 +114,7 @@ export function validateSearchFilters(filters: SearchFilters) {
 export function appendSearchFilters(params: URLSearchParams, filters: SearchFilters) {
   const values: Array<[string, string]> = [
     ["doi", filters.identifier], ["author", filters.authorId], ["venue", filters.venueId],
+    ["mode", filters.retrievalMode],
     ["institution", filters.institutionId], ["topic", filters.topicId], ["language", filters.language],
     ["type", filters.publicationType], ["from", filters.fromDate], ["to", filters.toDate],
     ["cited_min", filters.minCitations], ["cited_max", filters.maxCitations],
@@ -118,7 +123,7 @@ export function appendSearchFilters(params: URLSearchParams, filters: SearchFilt
     ["page", String(filters.page)], ["view", filters.view],
   ];
   for (const [key, value] of values) {
-    if (value && !(value === "any" || (key === "sort" && value === "relevance") || (key === "direction" && value === "desc") || (key === "page" && value === "1") || (key === "view" && value === "list"))) params.set(key, value);
+    if (value && !(value === "any" || (key === "mode" && value === "keyword") || (key === "sort" && value === "relevance") || (key === "direction" && value === "desc") || (key === "page" && value === "1") || (key === "view" && value === "list"))) params.set(key, value);
   }
   return params;
 }

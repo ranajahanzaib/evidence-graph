@@ -167,6 +167,7 @@ async function search(request: Request, env: Env) {
   const maxCitations = params.get("cited_max") ?? "";
   const sort = params.get("sort") ?? "relevance";
   const direction = params.get("direction") ?? "desc";
+  const retrievalMode = params.get("mode") ?? "keyword";
   const idFilters = ["author", "venue", "institution", "topic"] as const;
   const invalidId = idFilters.some((key) => {
     const value = params.get(key)?.trim() ?? "";
@@ -180,10 +181,6 @@ async function search(request: Request, env: Env) {
     return value !== null && value !== "true" && value !== "false" && value !== "any";
   });
   const validCitations = (value: string) => value === "" || (/^\d{1,10}$/.test(value) && Number(value) <= 2_000_000_000);
-  const hasFilters = Boolean(identifier || idFilters.some((key) => params.has(key)) || language || publicationType || fromDate || toDate || minCitations || maxCitations || triStateKeys.some((key) => {
-    const value = params.get(key);
-    return value !== null && value !== "" && value !== "any";
-  }));
   if (
     (query.length < 2 && !identifier) ||
     query.length > 240 ||
@@ -206,27 +203,44 @@ async function search(request: Request, env: Env) {
     page < 1 ||
     page > 200 ||
     !["relevance", "date", "citations", "title"].includes(sort) ||
-    !["asc", "desc"].includes(direction)
+    !["asc", "desc"].includes(direction) ||
+    !["keyword", "semantic", "hybrid"].includes(retrievalMode)
   ) {
     return error(
       "Search text must be 2–240 characters unless a DOI is supplied. Filters, dates, citation ranges, sort direction, page, and result limit must use supported bounded values.",
       400,
     );
   }
+  const indexedFiltersSupported = !identifier && !idFilters.some((key) => params.get(key)) && !language && !fromDate && !toDate && !minCitations && !maxCitations;
+  const indexedSortSupported = page === 1 && (sort === "relevance" || sort === "title") && direction === "desc";
   const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
-  if (apiBase && !hasFilters && page === 1 && (sort === "relevance" || sort === "title") && direction === "desc") {
+  let indexedFallbackReason: string | undefined;
+  if (apiBase && indexedFiltersSupported && indexedSortSupported) {
     try {
       const indexed = await fetchIndexedSearch(
         apiBase,
         query,
         limit,
-        AbortSignal.timeout(12_000),
+        {
+          mode: retrievalMode as "keyword" | "semantic" | "hybrid",
+          publicationType,
+          openAccess: params.get("open_access") ?? "",
+          hasAbstract: params.get("abstract") ?? "",
+          hasFullText: params.get("full_text") ?? "",
+          retracted: params.get("retracted") ?? "",
+          signal: AbortSignal.timeout(12_000),
+        },
       );
       return json(indexed.data, 200, indexed.requestId);
     } catch {
-      // The indexed API is optional; continue with the live OpenAlex path.
+      indexedFallbackReason = "The indexed search service is unavailable; keyword search was used.";
     }
+  } else if (retrievalMode !== "keyword") {
+    indexedFallbackReason = !indexedFiltersSupported
+      ? "Some selected filters are unavailable in indexed retrieval; keyword search was used."
+      : "Semantic retrieval is available on the first page with descending relevance; keyword search was used.";
   }
+  if (!apiBase && retrievalMode !== "keyword") indexedFallbackReason = "The indexed retrieval service is not configured; keyword search was used.";
   try {
     const filters: string[] = [];
     if (identifier) filters.push(`doi:${identifier.toLowerCase()}`);
@@ -277,6 +291,13 @@ async function search(request: Request, env: Env) {
       total: payload.meta?.count ?? null,
       page,
       perPage: limit,
+      retrieval: {
+        requestedMode: retrievalMode,
+        usedMode: retrievalMode === "keyword" ? "keyword" : "keyword_fallback",
+        reason: indexedFallbackReason,
+        method: "OpenAlex keyword search",
+      },
+      rankingEvidence: [],
       works: (payload.results ?? []).map(mapWork),
     });
   } catch {

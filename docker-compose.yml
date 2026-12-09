@@ -23,6 +23,7 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-evidencegraph}:${POSTGRES_PASSWORD:-evidencegraph_local}@database:5432/${POSTGRES_DB:-evidencegraph}
+      SPECTER2_QUERY_URL: ${SPECTER2_QUERY_URL:-http://query-embeddings:8081/embed}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PORT: 8080
       RUST_LOG: ${RUST_LOG:-evidencegraph_api=info,tower_http=info}
@@ -31,6 +32,21 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
+
+  query-embeddings:
+    profiles: ["semantic"]
+    build:
+      context: .
+      dockerfile: pipelines/Dockerfile
+    environment:
+      HF_HOME: /models
+    volumes:
+      - evidencegraph-query-models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
 
   web:
     build:
@@ -49,3 +65,4 @@ services:
 
 volumes:
   evidencegraph-postgres:
+  evidencegraph-query-models:

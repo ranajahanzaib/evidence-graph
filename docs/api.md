@@ -19,16 +19,20 @@ receive `429` and `Retry-After`; a full bounded limiter returns `503`.
 
 ## Indexed work search
 
-`GET /api/v1/search?q=<terms>&limit=<n>`
+`GET /api/v1/search?q=<terms>&limit=<n>&mode=keyword|semantic|hybrid`
 
 - `q` is required and must contain 2–240 characters after trimming.
-- `limit` defaults to 24 and is bounded to 1–50.
+- `limit` defaults to 24 and is bounded to 1–50. `mode` defaults to `keyword`.
+- Optional metadata filters include `from_year`, `to_year`, `publication_type`, `open_access`, `has_abstract`, `has_full_text`, and `retracted`.
 - Query values are validated and bounded. The response identifies the retrieval time, active dataset release when available, and total matching works.
-- Search uses a parameterized PostgreSQL full-text query over title and abstract.
-- A successful response includes retrieval time, active published release ID when available, total matching indexed works, and returned works.
+- Keyword mode uses PostgreSQL full-text ranking over title and abstract. Semantic mode performs exact cosine retrieval in one compatible embedding space. Hybrid mode gets an HNSW candidate set, exactly reranks those candidates, and combines semantic and keyword ranks with reciprocal rank fusion using k=60.
+- Hybrid candidate search uses the pinned 768-dimensional SPECTER2 vectors, increased HNSW search breadth, and strict iterative scanning so selective metadata filters can continue past rejected candidates on supported vector-extension versions.
+- The response identifies requested and used modes, fallback reasons, retrieval method, embedding-space ID, and per-work ranking evidence. Similarity and keyword scores are ranking signals, not calibrated probabilities.
+- `evaluate_approximate=true` is available only with hybrid mode. It runs an exact full scan and reports candidate `approximate_recall_at_k`; use this opt-in parameter for query-level evaluation, not routine traffic.
+- When the query encoder or a compatible vector space is unavailable, semantic and hybrid modes explicitly return keyword results with a fallback reason.
 - Each work reports its internal ID, OpenAlex source ID when present, DOI, metadata, provider citation count, resolved reference targets, and abstract.
 
-The Cloudflare Worker route `GET /api/search` uses OpenAlex live by default and tries this API first when `EVIDENCEGRAPH_API_URL` is configured. If the indexed API is unavailable, it falls back to OpenAlex. The available API surface remains intentionally limited to supported data features; authentication is not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
+The Cloudflare Worker route `GET /api/search` tries this API when `EVIDENCEGRAPH_API_URL` is configured and the requested filters and sort are supported by the indexed corpus. Otherwise it uses OpenAlex keyword search and marks the fallback. Authentication is not implemented. The in-memory rate limit is per process and does not replace edge or gateway protection across multiple replicas.
 
 ## One-hop relationship expansion
 

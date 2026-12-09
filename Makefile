@@ -1,4 +1,4 @@
-.PHONY: setup dev api migrate ingest profile publish lint typecheck test format build clean compose-up compose-indexed compose-down
+.PHONY: setup dev api migrate ingest profile publish lint typecheck test format build clean compose-up compose-indexed compose-semantic compose-down
 
 setup:
 	 pnpm install --frozen-lockfile
@@ -54,6 +54,9 @@ compose-up:
 
 compose-indexed:
 	 EVIDENCEGRAPH_API_URL=http://api:8080 docker compose --profile indexed up --build
+
+compose-semantic:
+	 EVIDENCEGRAPH_API_URL=http://api:8080 docker compose --profile indexed --profile semantic up --build
 
 compose-down:
 	 docker compose down

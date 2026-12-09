@@ -552,6 +552,24 @@ a {
 .search-block {
   margin-bottom: 24px;
 }
+.search-mode-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0 0 2px;
+  color: #52665a;
+  font-size: 12px;
+  font-weight: 650;
+}
+.search-mode-control select {
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid #aabbb0;
+  border-radius: 5px;
+  background: #fff;
+  color: #24372e;
+  font: inherit;
+}
 .search-field {
   height: 48px;
   border: 1px solid #dfe5df;
@@ -3529,6 +3547,15 @@ a {
 .search-view-toggle { display: flex; gap: 4px; margin-left: auto; }
 .search-view-toggle button[aria-pressed="true"] { background: #315c4e; color: #fff; }
 .search-coverage-notice { padding: 9px 16px; border-bottom: 1px solid #e1e8e3; background: #f4f8f5; }
+.search-retrieval-status { padding: 10px 16px; border-bottom: 1px solid #e1e8e3; color: #41574b; font-size: 12px; line-height: 1.55; }
+.search-retrieval-status p { margin: 0 0 4px; }
+.search-retrieval-status details { margin-top: 6px; }
+.search-retrieval-status summary { cursor: pointer; font-weight: 650; }
+.search-retrieval-status ul { margin: 6px 0; padding-left: 20px; }
+.theme-dark .search-mode-control { color: #d9e5dc; }
+.theme-dark .search-mode-control select { border-color: #526b5d; background: #18231f; color: #f0f4f1; }
+.theme-dark .search-retrieval-status { border-color: #34473f; color: #d9e5dc; }
+.theme-dark .search-retrieval-status a { color: #acd6c5; }
 .search-table-scroll { overflow-x: auto; }
 .search-results-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .search-results-table caption { padding: 10px 14px; color: #41574b; text-align: left; }

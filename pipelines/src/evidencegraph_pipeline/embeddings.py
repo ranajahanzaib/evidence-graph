@@ -195,7 +195,7 @@ def _load_checkpoint(
                 raise ValueError("Checkpoint contains a different embedding space.")
             if record.get("status") == "ok":
                 vector = record.get("vector")
-                if not isinstance(vector, list) or len(vector) != dimension or not all(
+                if not isinstance(vector, list) or len(vector) != dimension or not any(vector) or not all(
                     isinstance(value, (int, float)) and math.isfinite(value)
                     for value in vector
                 ):
@@ -364,6 +364,7 @@ def generate_specter2_embeddings(
             if (
                 not isinstance(vector, list)
                 or len(vector) != model_backend.dimension
+                or not any(vector)
                 or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in vector)
             ):
                 output_rows.append({
@@ -538,6 +539,7 @@ def publish_embeddings(input_dir: Path, database_url: str) -> dict[str, Any]:
                         or record.get("dimension") != dimension
                         or not isinstance(vector, list)
                         or len(vector) != dimension
+                        or not any(vector)
                         or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in vector)
                     ):
                         raise ValueError(f"Embedding artifact line {line_number} has invalid metadata or vector values.")
