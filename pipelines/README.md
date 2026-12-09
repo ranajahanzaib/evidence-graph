@@ -25,6 +25,35 @@ The complete artifact, resume, and database publication workflow is documented
 in the [OpenAlex ingestion guide](../docs/ingestion.md). The guide lists only
 commands currently provided by the pipeline CLI.
 
+## Generate and publish SPECTER2 embeddings
+
+Install the optional model dependencies, then generate a checkpointed artifact
+from a completed normalized OpenAlex release:
+
+```bash
+uv sync --project pipelines --locked --extra embeddings
+uv run --project pipelines --extra embeddings evidencegraph-pipeline embed-specter2 \
+  --input data/raw/openalex --output data/embeddings/openalex-specter2 \
+  --batch-size 16 --device auto
+uv run --project pipelines --extra embeddings evidencegraph-pipeline publish-embeddings \
+  --input data/embeddings/openalex-specter2
+```
+
+Set `DATABASE_URL` before publishing. The command uses pinned base-model and
+document-adapter revisions. Missing abstracts are represented with the title
+alone; records without titles and invalid model outputs are reported as
+`invalid`. `--resume` continues a compatible checkpoint; use the same model,
+adapter, preprocessing, and runtime configuration. `--max-records` creates a
+partial artifact that must be resumed to completion before publication.
+
+The manifest records the model and adapter revisions, representation,
+preprocessing, model-configured dimension, runtime, and expected numerical
+variation. CPU runs with identical inputs and settings are expected to match;
+accelerator kernels may produce small floating-point differences across
+devices or runtimes. PostgreSQL needs the `vector` extension; the indexed
+Compose database image includes it. Each distinct model, adapter, representation,
+preprocessing, and dimension combination has a separate embedding space.
+
 For reproducible subsets or incremental expansions, use a TOML profile with
 `openalex-profile` or `make profile`; see the [dataset profile guide](../docs/ingestion.md#reproducible-dataset-profiles).
 For bounded compressed snapshot selections, use `openalex-snapshot`; see the

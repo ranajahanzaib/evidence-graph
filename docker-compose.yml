@@ -1,7 +1,7 @@
 services:
   database:
     profiles: ["indexed"]
-    image: postgres:18.7
+    image: pgvector/pgvector:pg18
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-evidencegraph}
       POSTGRES_USER: ${POSTGRES_USER:-evidencegraph}
