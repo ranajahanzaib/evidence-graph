@@ -29,6 +29,10 @@ from evidencegraph_pipeline.publishing import (
     write_publish_report,
 )
 from evidencegraph_pipeline.query_embeddings import serve_query_embeddings
+from evidencegraph_pipeline.retrieval_evaluation import (
+    evaluate_semantic_retrieval,
+    parse_ks,
+)
 from evidencegraph_pipeline.semantic_atlas import generate_semantic_atlas
 from evidencegraph_pipeline.semanticscholar import (
     acquire_semanticscholar,
@@ -199,6 +203,41 @@ def evaluate_identities(
         f"unresolved records: {metrics['unresolved_record_count']}/"
         f"{metrics['labeled_record_count']}"
     )
+    console.print(f"Evaluation report: {output}")
+
+
+@app.command("evaluate-semantic-retrieval")
+def evaluate_semantic_retrieval_run(
+    rankings: Path = typer.Option(
+        ..., "--rankings", exists=True, dir_okay=False,
+        help="Versioned semantic retrieval run JSONL file.",
+    ),
+    judgments: Path = typer.Option(
+        ..., "--judgments", exists=True, dir_okay=False,
+        help="Versioned reviewed relevance judgments JSONL file.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned evaluation report."
+    ),
+    ks: str = typer.Option("1,5,10", "--ks", help="Comma-separated cutoff ranks from 1 through 1000."),
+) -> None:
+    try:
+        report = evaluate_semantic_retrieval(rankings, judgments, output, ks=parse_ks(ks))
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Semantic retrieval evaluation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    metrics = report["metrics"]
+    precision = metrics["precision_at_k"]
+    console.print(
+        f"Evaluation {report['evaluation_id']}; queries: {metrics['query_count']}; "
+        f"MRR: {metrics['mean_reciprocal_rank']['value']}"
+    )
+    for k in report["configuration"]["ks"]:
+        console.print(
+            f"@{k}: precision={precision[str(k)]['value']}; "
+            f"recall={metrics['recall_at_k'][str(k)]['value']}; "
+            f"nDCG={metrics['ndcg_at_k'][str(k)]['value']}"
+        )
     console.print(f"Evaluation report: {output}")
 
 

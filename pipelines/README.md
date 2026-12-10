@@ -34,6 +34,14 @@ versioned report with pairwise metrics and labeled-record unresolved rates.
 See the [research workflow guide](../docs/research-workflows.md#evaluate-identity-links-against-reviewed-labels)
 for the input schema and command example. Results describe only supplied labels.
 
+Semantic retrieval can also be measured offline against caller-maintained,
+graded relevance judgments. The evaluator validates release IDs and query
+sets, retains input hashes and review provenance, and writes an immutable
+versioned report with Precision@K, Recall@K, MRR, and nDCG@K. Metrics apply
+only to the supplied rankings and judgments. See the [semantic retrieval
+evaluation workflow](../docs/research-workflows.md#evaluate-semantic-retrieval-against-reviewed-judgments)
+for the JSONL schemas, limitations, and command example.
+
 ## Generate and publish SPECTER2 embeddings
 
 Install the optional model dependencies, then generate a checkpointed artifact
