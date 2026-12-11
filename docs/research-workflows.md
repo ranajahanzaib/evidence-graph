@@ -261,6 +261,49 @@ running workspace with returned publication records. Their displayed counts
 describe the pictured query and graph scope; they are not benchmark results or
 corpus-wide measurements.
 
+### Review semantic-citation discovery candidates
+
+The offline `evaluate-discovery-candidates` command validates and summarizes
+caller-generated, caller-reviewed candidate pairs. The JSONL file begins with
+a manifest containing candidate-set ID, source release IDs, retrieval method
+and time, review method, and license note. Each candidate records its two work
+IDs, source record IDs, semantic method and score, indexed-graph distance
+status, coverage status, duplicate/version disposition, topical-relation label,
+reviewer, review time, and evidence references.
+
+Graph distance is either a positive citation path length or an explicit status:
+`no_path_within_limit`, `no_path_in_indexed_graph`, `not_assessed`, or
+`insufficient_coverage`. Coverage is `sufficient`, `insufficient`, or
+`unknown`. Duplicate labels are `duplicate`, `version`, `not_duplicate`, or
+`unknown`; topical relation labels are `related`, `partially_related`,
+`unrelated`, or `unknown`. Unknown and insufficient-coverage values remain
+explicit in the report and are not treated as negative findings. These are
+schema examples only; use records and labels supported by the source data and
+review evidence.
+
+A `no_path_in_indexed_graph` status requires `sufficient` coverage. Use a null
+`semantic_score` when no score was recorded; the report counts it as
+`not_assessed` rather than zero.
+
+```json
+{"record_type":"manifest","schema_version":1,"candidate_set_id":"candidate-set-id","source_release_ids":["release-id"],"retrieval_method":"describe candidate generation","retrieved_at":"2026-01-01T00:00:00Z","review_method":"describe review procedure","license_note":"license identifier or note"}
+{"record_type":"candidate","candidate_id":"candidate-1","left_work_id":"provider::work-id-1","right_work_id":"provider::work-id-2","source_ids":["provider::source-record-id"],"semantic_method":"describe similarity method","semantic_score":0.82,"graph_distance_status":"distance","citation_path_length":3,"coverage_status":"sufficient","duplicate_status":"not_duplicate","topical_relation":"related","reviewer":"reviewer-id","reviewed_at":"2026-01-02T00:00:00Z","review_evidence":["review evidence reference"]}
+```
+
+```bash
+uv run --project pipelines evidencegraph-pipeline evaluate-discovery-candidates \
+  --candidates data/evaluation/discovery-candidates.jsonl \
+  --output data/evaluation/discovery-candidate-report.json
+```
+
+The report includes the candidate file hash, deterministic evaluation ID,
+label counts, and duplicate/topical-label counts grouped by coverage and graph
+distance state. The evaluator does not generate candidates, validate semantic
+scores, or estimate corpus-wide retrieval quality. Graph-distance statuses
+apply only to the indexed graph and search limit recorded by the caller.
+Reviewed candidates remain exploratory and do not establish neglected,
+replicated, or absent science.
+
 ## Analytics and discovery
 
 The current application reports counts for returned works and observed edges

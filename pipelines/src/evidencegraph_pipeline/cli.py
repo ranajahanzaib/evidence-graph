@@ -15,6 +15,9 @@ from rich.table import Table
 from evidencegraph_pipeline.citation_retrieval_evaluation import (
     evaluate_citation_retrieval,
 )
+from evidencegraph_pipeline.discovery_candidate_evaluation import (
+    evaluate_discovery_candidates,
+)
 from evidencegraph_pipeline.embeddings import (
     generate_specter2_embeddings,
     publish_embeddings,
@@ -327,6 +330,30 @@ def evaluate_citation_retrieval_run(
         )
     else:
         console.print("Exact training overlap: not assessed (supply --training-works to check)")
+    console.print(f"Evaluation report: {output}")
+
+
+@app.command("evaluate-discovery-candidates")
+def evaluate_discovery_candidates_run(
+    candidates: Path = typer.Option(
+        ..., "--candidates", exists=True, dir_okay=False,
+        help="Reviewed semantic-citation candidate JSONL file with a provenance manifest.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned evaluation report."
+    ),
+) -> None:
+    try:
+        report = evaluate_discovery_candidates(candidates, output)
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Discovery candidate evaluation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    summary = report["summary"]
+    console.print(
+        f"Evaluation {report['evaluation_id']}; reviewed candidates: {summary['candidate_count']}; "
+        f"unknown duplicate labels: {summary['duplicate_status'].get('unknown', 0)}; "
+        f"unknown topical labels: {summary['topical_relation'].get('unknown', 0)}"
+    )
     console.print(f"Evaluation report: {output}")
 
 

@@ -55,6 +55,12 @@ edges. See the [citation
 retrieval evaluation workflow](../docs/research-workflows.md#evaluate-directed-citation-retrieval-against-reviewed-edges)
 for input schemas and command usage. No benchmark results are included.
 
+Reviewed semantic-citation candidate pairs can be summarized with
+`evaluate-discovery-candidates`. The report retains provenance and input hash,
+and keeps unknown or insufficient-coverage labels explicit. See the [candidate
+review workflow](../docs/research-workflows.md#review-semantic-citation-discovery-candidates)
+for the schema, command, and limitations.
+
 ## Generate and publish SPECTER2 embeddings
 
 Install the optional model dependencies, then generate a checkpointed artifact
