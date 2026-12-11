@@ -71,6 +71,8 @@ does not calculate algorithmic clusters.
 
 The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. Indexed pages can continue with `cursor=<nextCursor>` from the previous response; do not combine a cursor with an offset. The workspace uses this cursor to continue indexed neighborhoods beyond the live-provider offset limit. If a cursor request cannot reach the indexed API, it returns an error so it is not silently reinterpreted as a live-provider page. Initial requests and live-provider fallback use offsets, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.
 
+The interactive workspace combines search results and expanded works up to 500 unique works. At that limit it stops further neighborhood expansion and reports the cap; source-reported relationship counts remain unchanged. This limit also keeps saved graph sessions within their restore size.
+
 ## Citation context inspection
 
 `GET /api/v1/works/{id}/citation-contexts?direction=references|citations&limit=<n>&offset=<n>`
