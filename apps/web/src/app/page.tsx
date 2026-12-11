@@ -115,7 +115,11 @@ type SearchResponse = {
 type RelationshipResponse = Pick<
   SearchResponse,
   "source" | "retrievedAt" | "datasetReleaseId" | "total" | "works"
->;
+> & {
+  availableCount?: number;
+  returnedCount?: number;
+  selectionStrategy?: string;
+};
 
 type CitationContext = {
   citing_work_id: string;
@@ -153,6 +157,9 @@ type ExpansionInfo = {
   nextOffset: number;
   loaded: number;
   source: string;
+  availableCount?: number;
+  returnedCount?: number;
+  selectionStrategy?: string;
 };
 
 const suggestions = [
@@ -696,6 +703,9 @@ export default function Home() {
           nextOffset: offset + limit,
           loaded: (previous[key]?.loaded ?? 0) + body.works.length,
           source: body.source,
+          availableCount: body.availableCount,
+          returnedCount: body.returnedCount,
+          selectionStrategy: body.selectionStrategy,
         },
       }));
       const relationName =
@@ -1691,6 +1701,16 @@ export default function Home() {
                                 >
                                   Cancel
                                 </button>
+                              ) : null}
+                              {info?.availableCount !== undefined &&
+                              info.returnedCount !== undefined &&
+                              info.selectionStrategy === "work_id_ascending" ? (
+                                <p>
+                                  Indexed page: {info.returnedCount} work
+                                  {info.returnedCount === 1 ? "" : "s"} returned
+                                  from {info.availableCount} available
+                                  relationships. Selection order: ascending work ID.
+                                </p>
                               ) : null}
                               {!relationshipLookupUnavailable &&
                                 direction === "references" &&

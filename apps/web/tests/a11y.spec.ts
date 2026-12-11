@@ -356,10 +356,10 @@ test("search sends a references expansion request for the selected work", async 
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        source: "EvidenceGraph indexed release",
+        source: "OpenAlex",
         retrievedAt: "2026-12-08T00:00:00Z",
-        datasetReleaseId: "fixture-release",
-        total: 1,
+        datasetReleaseId: null,
+        total: 8,
         works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
       }),
     });
@@ -371,6 +371,30 @@ test("search sends a references expansion request for the selected work", async 
   const requestedUrl = new URL(requestedUrls[0]);
   expect(requestedUrl.searchParams.get("direction")).toBe("references");
   expect(requestedUrl.searchParams.get("workId")).toBe(works[1].id);
+  await expect(page.getByText("Expanded Fixture Work")).toBeVisible();
+  await expect(page.getByText(/Indexed page:/)).toHaveCount(0);
+});
+
+test("indexed relationship page counts and ordering are shown distinctly", async ({ page }) => {
+  await page.route("**/api/relationships**", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      source: "EvidenceGraph indexed release",
+      retrievedAt: "2026-12-08T00:00:00Z",
+      datasetReleaseId: "fixture-release",
+      total: 8,
+      availableCount: 8,
+      returnedCount: 1,
+      selectionStrategy: "work_id_ascending",
+      works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+    }),
+  }));
+  await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  await page.getByRole("button", { name: /Expand references/ }).click();
+  await expect(page.getByText(
+    "Indexed page: 1 work returned from 8 available relationships. Selection order: ascending work ID.",
+  )).toBeVisible();
 });
 
 test("relationship expansion can be cancelled without adding works or reporting an error", async ({ page }) => {
