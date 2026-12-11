@@ -371,7 +371,7 @@ test("search sends a references expansion request for the selected work", async 
   const requestedUrl = new URL(requestedUrls[0]);
   expect(requestedUrl.searchParams.get("direction")).toBe("references");
   expect(requestedUrl.searchParams.get("workId")).toBe(works[1].id);
-  await expect(page.getByText("Expanded Fixture Work")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Loaded references · 1 of 8/ })).toBeVisible();
   await expect(page.getByText(/Indexed page:/)).toHaveCount(0);
 });
 
@@ -392,9 +392,10 @@ test("indexed relationship page counts and ordering are shown distinctly", async
   }));
   await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
   await page.getByRole("button", { name: /Expand references/ }).click();
-  await expect(page.getByText(
-    "Indexed page: 1 work returned from 8 available relationships. Selection order: ascending work ID.",
-  )).toBeVisible();
+  const pageMetadata = page.locator(".expansion-action p").filter({ hasText: "Indexed page:" });
+  await expect(pageMetadata).toContainText(
+    /Indexed page:\s*1 work returned from 8 available relationships\. Selection order: ascending work ID\./,
+  );
 });
 
 test("relationship expansion can be cancelled without adding works or reporting an error", async ({ page }) => {
