@@ -380,6 +380,12 @@ struct RelationshipResponse {
     #[serde(rename = "datasetReleaseId")]
     dataset_release_id: Option<String>,
     total: i64,
+    #[serde(rename = "availableCount")]
+    available_count: i64,
+    #[serde(rename = "returnedCount")]
+    returned_count: usize,
+    #[serde(rename = "selectionStrategy")]
+    selection_strategy: &'static str,
     works: Vec<WorkResponse>,
     #[serde(rename = "nextCursor")]
     next_cursor: Option<String>,
@@ -1501,7 +1507,7 @@ async fn relationships(
         }
     };
 
-    let works = rows
+    let works: Vec<WorkResponse> = rows
         .into_iter()
         .map(|row| WorkResponse {
             id: row.id,
@@ -1534,6 +1540,9 @@ async fn relationships(
         retrieved_at: chrono::Utc::now().to_rfc3339(),
         dataset_release_id,
         total,
+        available_count: total,
+        returned_count: works.len(),
+        selection_strategy: "work_id_ascending",
         works,
         next_cursor,
     })
@@ -2351,8 +2360,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::{
         RATE_LIMIT_REQUESTS, RateBucket, RateDecision, RelationshipDirection, RelationshipParams,
-        SearchMode, SearchParams, consume_rate_limit, parse_allowed_origin, recall_at_k,
-        validate_relationship_params, validate_search, validate_work_id,
+        RelationshipResponse, SearchMode, SearchParams, consume_rate_limit, parse_allowed_origin,
+        recall_at_k, validate_relationship_params, validate_search, validate_work_id,
     };
     use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Instant};
 
@@ -2588,6 +2597,14 @@ mod tests {
                 .get("nextCursor")
                 .is_some()
         );
+        for field in ["availableCount", "returnedCount", "selectionStrategy"] {
+            assert!(
+                contract["components"]["schemas"]["RelationshipResponse"]["properties"]
+                    .get(field)
+                    .is_some(),
+                "relationship response schema omits {field}"
+            );
+        }
         assert!(contract["components"]["headers"].get("RequestId").is_some());
         assert!(
             contract["components"]["schemas"]["CitationContext"]["properties"]
@@ -2604,5 +2621,25 @@ mod tests {
                 .get("sourceCoverage")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn relationship_response_serializes_page_counts_and_selection_order() {
+        let response = RelationshipResponse {
+            source: "EvidenceGraph indexed release",
+            retrieved_at: "2026-01-01T00:00:00Z".to_owned(),
+            dataset_release_id: Some("release-test".to_owned()),
+            total: 12,
+            available_count: 12,
+            returned_count: 0,
+            selection_strategy: "work_id_ascending",
+            works: Vec::new(),
+            next_cursor: None,
+        };
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["total"], 12);
+        assert_eq!(json["availableCount"], 12);
+        assert_eq!(json["returnedCount"], 0);
+        assert_eq!(json["selectionStrategy"], "work_id_ascending");
     }
 }

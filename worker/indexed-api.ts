@@ -45,6 +45,9 @@ export interface IndexedRelationshipResponse {
   retrievedAt: string;
   datasetReleaseId: string | null;
   total: number;
+  availableCount: number;
+  returnedCount: number;
+  selectionStrategy: "work_id_ascending";
   works: IndexedWork[];
   nextCursor: string | null;
 }
