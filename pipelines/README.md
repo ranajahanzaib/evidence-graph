@@ -42,6 +42,14 @@ only to the supplied rankings and judgments. See the [semantic retrieval
 evaluation workflow](../docs/research-workflows.md#evaluate-semantic-retrieval-against-reviewed-judgments)
 for the JSONL schemas, limitations, and command example.
 
+Directed citation-neighbor retrieval can be evaluated offline against
+caller-maintained reviewed edge labels. The run and judgment manifests must
+agree on the dataset release and query direction (`references` or `citations`);
+the report retains edge source IDs, input hashes, metric denominators, and
+limitations. The evaluator does not infer reverse edges. See the [citation
+retrieval evaluation workflow](../docs/research-workflows.md#evaluate-directed-citation-retrieval-against-reviewed-edges)
+for input schemas and command usage. No benchmark results are included.
+
 ## Generate and publish SPECTER2 embeddings
 
 Install the optional model dependencies, then generate a checkpointed artifact

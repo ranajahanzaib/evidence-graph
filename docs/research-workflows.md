@@ -112,8 +112,53 @@ Precision@K uses K as its per-query denominator, including unfilled positions;
 Recall@K and nDCG@K omit queries without positive judgments and report that
 denominator. MRR uses every supplied query. Unjudged retrieved works count as
 zero relevance. The report is immutable at its output path. Results describe
-only the supplied queries, rankings, judgments, and release. They do not
-estimate corpus-wide retrieval quality or evaluate citation retrieval.
+only the supplied queries, rankings, judgments, and release; they do not
+estimate corpus-wide retrieval quality.
+
+## Evaluate directed citation retrieval against reviewed edges
+
+The offline `evaluate-citation-retrieval` command compares ordered citation
+neighbors with caller-supplied reviewed directed-edge labels. Its versioned run
+manifest records the dataset release, retrieval method and configuration,
+retrieval time, license note, and `citation_direction`. Use `references` when a
+query work retrieves works it cites; use `citations` when it retrieves works
+that cite the query. The direction must match in the run and judgment
+manifests. Returned neighbors never create reverse edges.
+
+Each run query identifies its `query_work_id` and ordered `work_ids`. Judgment
+records use the same query IDs and work IDs; grade 1 means a reviewed directed
+edge in the stated direction, while grade 0 means a reviewed non-edge only in
+the declared release scope. Include provider record or edge IDs in `source_ids`
+where available. These are schema examples only; replace all placeholders with
+caller-owned records and truthful provenance.
+
+```json
+{"record_type":"manifest","schema_version":1,"run_id":"example-run","dataset_release_id":"release-id","retrieval_method":"indexed_citation_adjacency","citation_direction":"references","retrieval_config":{"page_limit":24},"retrieved_at":"2026-01-01T00:00:00Z","license_note":"license identifier or note"}
+{"record_type":"query","query_id":"query-1","query_work_id":"provider::query-work-id","work_ids":["provider::work-id-1","provider::work-id-2"]}
+```
+
+```json
+{"record_type":"manifest","schema_version":1,"judgment_set_id":"review-set-id","dataset_release_id":"release-id","citation_direction":"references","review_method":"describe directed-edge review","retrieved_at":"2026-01-01T00:00:00Z","reviewed_at":"2026-01-02T00:00:00Z","license_note":"license identifier or note"}
+{"record_type":"query_judgments","query_id":"query-1","query_work_id":"provider::query-work-id","judgments":[{"work_id":"provider::work-id-1","relevance":1,"source_ids":["provider-edge-record-id"]},{"work_id":"provider::work-id-2","relevance":0,"source_ids":["review-record-id"]}]}
+```
+
+Run the evaluator with selected cutoff ranks:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline evaluate-citation-retrieval \
+  --rankings data/evaluation/citation-rankings.jsonl \
+  --judgments data/evaluation/reviewed-citation-edges.jsonl \
+  --ks 1,5,10 \
+  --output data/evaluation/citation-retrieval-report.json
+```
+
+The report records input hashes, source IDs, run and review provenance,
+direction, metric denominators, and a deterministic evaluation ID. Precision@K
+uses K as its per-query denominator, including unfilled result positions.
+Recall@K and nDCG@K omit queries without positive edge labels and report that
+denominator; MRR uses every supplied query. Results apply only to the supplied
+rankings, reviewed edges, direction, and release. Incomplete labels can bias
+the metrics, and training/test overlap is not assessed.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,

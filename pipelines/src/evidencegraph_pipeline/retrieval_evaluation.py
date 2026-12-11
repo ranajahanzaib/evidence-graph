@@ -173,47 +173,22 @@ def _mean_metric(total: float, denominator: int, *, decimals: int = 12) -> dict[
     }
 
 
-def parse_ks(value: str) -> list[int]:
-    try:
-        ks = [int(item.strip()) for item in value.split(",")]
-    except ValueError as error:
-        raise ValueError("K values must be comma-separated integers.") from error
-    if not ks or any(k < 1 or k > MAX_K for k in ks) or len(set(ks)) != len(ks):
-        raise ValueError(f"Provide unique K values from 1 through {MAX_K}.")
-    return sorted(ks)
-
-
-def evaluate_semantic_retrieval(
-    ranking_file: Path,
-    judgment_file: Path,
-    output_file: Path,
-    *,
-    ks: list[int] | None = None,
+def calculate_retrieval_metrics(
+    rankings: dict[str, list[str]],
+    judgments: dict[str, dict[str, int]],
+    selected_ks: list[int],
 ) -> dict[str, Any]:
-    """Evaluate semantic rankings against reviewed, graded relevance judgments."""
-    ranking_file, judgment_file, output_file = map(Path, (ranking_file, judgment_file, output_file))
-    if output_file.exists():
-        raise FileExistsError(f"Evaluation output already exists: {output_file}.")
-    selected_ks = parse_ks(",".join(str(k) for k in ([1, 5, 10] if ks is None else ks)))
-    run_manifest, rankings, ranking_sha256 = _run_input(ranking_file)
-    judgment_manifest, judgments, judgment_sha256 = _judgment_input(judgment_file)
-    if run_manifest["dataset_release_id"] != judgment_manifest["dataset_release_id"]:
-        raise ValueError("Retrieval run and judgments must use the same dataset_release_id.")
-    if rankings.keys() != judgments.keys():
-        missing = sorted(rankings.keys() - judgments.keys())
-        extra = sorted(judgments.keys() - rankings.keys())
-        raise ValueError(
-            f"Query IDs must match between run and judgments; missing judgments={missing[:5]}, "
-            f"missing run queries={extra[:5]}."
-        )
-
+    """Calculate macro retrieval metrics for binary or graded judgments."""
     query_count = len(rankings)
-    judged_relevant_queries = sum(any(grade > 0 for grade in judgments[qid].values()) for qid in rankings)
+    judged_relevant_queries = sum(
+        any(grade > 0 for grade in judgments[query_id].values())
+        for query_id in rankings
+    )
     metrics: dict[str, Any] = {
         "query_count": query_count,
         "queries_with_relevant_judgments": judged_relevant_queries,
         "queries_without_relevant_judgments": query_count - judged_relevant_queries,
-        "mean_reciprocal_rank": {"sum_reciprocal_rank": 0.0, "denominator_queries": query_count},
+        "mean_reciprocal_rank": {},
         "precision_at_k": {},
         "recall_at_k": {},
         "ndcg_at_k": {},
@@ -253,6 +228,44 @@ def evaluate_semantic_retrieval(
         }
         metrics["recall_at_k"][str(k)] = _mean_metric(recall_sum, recall_queries)
         metrics["ndcg_at_k"][str(k)] = _mean_metric(ndcg_sum, ndcg_queries)
+    return metrics
+
+
+def parse_ks(value: str) -> list[int]:
+    try:
+        ks = [int(item.strip()) for item in value.split(",")]
+    except ValueError as error:
+        raise ValueError("K values must be comma-separated integers.") from error
+    if not ks or any(k < 1 or k > MAX_K for k in ks) or len(set(ks)) != len(ks):
+        raise ValueError(f"Provide unique K values from 1 through {MAX_K}.")
+    return sorted(ks)
+
+
+def evaluate_semantic_retrieval(
+    ranking_file: Path,
+    judgment_file: Path,
+    output_file: Path,
+    *,
+    ks: list[int] | None = None,
+) -> dict[str, Any]:
+    """Evaluate semantic rankings against reviewed, graded relevance judgments."""
+    ranking_file, judgment_file, output_file = map(Path, (ranking_file, judgment_file, output_file))
+    if output_file.exists():
+        raise FileExistsError(f"Evaluation output already exists: {output_file}.")
+    selected_ks = parse_ks(",".join(str(k) for k in ([1, 5, 10] if ks is None else ks)))
+    run_manifest, rankings, ranking_sha256 = _run_input(ranking_file)
+    judgment_manifest, judgments, judgment_sha256 = _judgment_input(judgment_file)
+    if run_manifest["dataset_release_id"] != judgment_manifest["dataset_release_id"]:
+        raise ValueError("Retrieval run and judgments must use the same dataset_release_id.")
+    if rankings.keys() != judgments.keys():
+        missing = sorted(rankings.keys() - judgments.keys())
+        extra = sorted(judgments.keys() - rankings.keys())
+        raise ValueError(
+            f"Query IDs must match between run and judgments; missing judgments={missing[:5]}, "
+            f"missing run queries={extra[:5]}."
+        )
+
+    metrics = calculate_retrieval_metrics(rankings, judgments, selected_ks)
 
     evaluation_id = _sha256(
         json.dumps(
