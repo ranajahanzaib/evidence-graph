@@ -40,13 +40,16 @@ sets, retains input hashes and review provenance, and writes an immutable
 versioned report with Precision@K, Recall@K, MRR, and nDCG@K. Metrics apply
 only to the supplied rankings and judgments. See the [semantic retrieval
 evaluation workflow](../docs/research-workflows.md#evaluate-semantic-retrieval-against-reviewed-judgments)
-for the JSONL schemas, limitations, and command example.
+for the JSONL schemas, limitations, and command example. Reports also show
+judgment coverage among returned results at each K, separately from relevance
+metrics.
 
 Directed citation-neighbor retrieval can be evaluated offline against
 caller-maintained reviewed edge labels. The run and judgment manifests must
 agree on the dataset release and query direction (`references` or `citations`);
 the report retains edge source IDs, input hashes, metric denominators, and
-limitations. The evaluator does not infer reverse edges. See the [citation
+judgment coverage among returned results. The evaluator does not infer reverse
+edges. See the [citation
 retrieval evaluation workflow](../docs/research-workflows.md#evaluate-directed-citation-retrieval-against-reviewed-edges)
 for input schemas and command usage. No benchmark results are included.
 

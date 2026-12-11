@@ -69,8 +69,48 @@ def test_metrics_include_explicit_macro_denominators_and_provenance(tmp_path):
     assert report["metrics"]["recall_at_k"]["1"]["value"] == 0.5
     assert report["metrics"]["recall_at_k"]["1"]["denominator_queries"] == 1
     assert report["metrics"]["ndcg_at_k"]["1"]["value"] == 1.0
+    assert report["metrics"]["judgment_coverage_at_k"]["1"] == {
+        "value": 1.0,
+        "judged_result_count": 2,
+        "returned_result_count": 2,
+    }
     assert report["ranking_file_sha256"]
     assert json.loads((tmp_path / "report.json").read_text()) == report
+
+
+def test_judgment_coverage_exposes_unjudged_returned_works(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    rows = [json.loads(line) for line in rankings.read_text().splitlines()]
+    rows[1]["work_ids"] = ["work-a", "unjudged-work"]
+    _jsonl(rankings, rows)
+
+    report = evaluate_semantic_retrieval(
+        rankings, judgments, tmp_path / "report.json", ks=[2]
+    )
+
+    assert report["metrics"]["judgment_coverage_at_k"]["2"] == {
+        "value": round(2 / 3, 12),
+        "judged_result_count": 2,
+        "returned_result_count": 3,
+    }
+
+
+def test_empty_rankings_have_unknown_judgment_coverage(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    rows = [json.loads(line) for line in rankings.read_text().splitlines()]
+    rows[1]["work_ids"] = []
+    rows[2]["work_ids"] = []
+    _jsonl(rankings, rows)
+
+    report = evaluate_semantic_retrieval(
+        rankings, judgments, tmp_path / "report.json", ks=[1]
+    )
+
+    assert report["metrics"]["judgment_coverage_at_k"]["1"] == {
+        "value": None,
+        "judged_result_count": 0,
+        "returned_result_count": 0,
+    }
 
 
 def test_no_positive_judgments_have_unknown_recall_and_ndcg(tmp_path):
