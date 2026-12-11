@@ -409,6 +409,7 @@ export default function Home() {
     "references" | "citations" | null
   >(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const relationshipExpansionController = useRef<AbortController | null>(null);
   const [contextDirection, setContextDirection] = useState<"references" | "citations">("references");
   const [citationContextState, setCitationContextState] = useState<CitationContextState | null>(null);
   const [citationContextsError, setCitationContextsError] = useState<CitationContextError | null>(null);
@@ -655,6 +656,9 @@ export default function Home() {
         ? 24
         : Math.min(24, Math.max(1, (current?.total ?? 24) - offset));
     if (limit <= 0) return;
+    const controller = new AbortController();
+    relationshipExpansionController.current?.abort();
+    relationshipExpansionController.current = controller;
     setExpanding(key);
     setExpansionError(null);
     setExpansionErrorDirection(null);
@@ -668,9 +672,11 @@ export default function Home() {
       if (selected.sourceId) params.set("sourceId", selected.sourceId);
       const result = await fetch(`/api/relationships?${params}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       const body = (await result.json()) as
         RelationshipResponse | { error?: string };
+      if (controller.signal.aborted) return;
       if (!result.ok || !("works" in body)) {
         throw new Error("error" in body ? body.error : undefined);
       }
@@ -708,6 +714,7 @@ export default function Home() {
       );
       window.setTimeout(() => setNotice(null), 2600);
     } catch (issue) {
+      if (controller.signal.aborted) return;
       setExpansionError(
         issue instanceof Error
           ? issue.message
@@ -715,9 +722,14 @@ export default function Home() {
       );
       setExpansionErrorDirection(direction);
     } finally {
-      setExpanding(null);
+      if (relationshipExpansionController.current === controller) {
+        relationshipExpansionController.current = null;
+        setExpanding(null);
+      }
     }
   };
+
+  useEffect(() => () => relationshipExpansionController.current?.abort(), [selectedId]);
 
   useEffect(() => {
     const params = new URLSearchParams(initialSearch.current);
@@ -1671,6 +1683,15 @@ export default function Home() {
                                     ? `Expand references · ${referenceCount} reported`
                                     : "Expand citing works"}
                               </button>
+                              {expanding === key ? (
+                                <button
+                                  type="button"
+                                  aria-label="Cancel relationship expansion"
+                                  onClick={() => relationshipExpansionController.current?.abort()}
+                                >
+                                  Cancel
+                                </button>
+                              ) : null}
                               {!relationshipLookupUnavailable &&
                                 direction === "references" &&
                                 selected.referencedWorks.length === 0 && (
