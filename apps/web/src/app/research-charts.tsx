@@ -11,7 +11,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_CITATION_PATH_LIMITS,
   findShortestCitationPath,
@@ -26,7 +26,7 @@ import {
   derivePublicationComparison,
   type ComparisonWork,
 } from "./publication-comparison";
-import { deriveGraphAnalytics } from "./graph-analytics";
+import type { GraphAnalytics } from "./graph-analytics";
 
 export type ChartWork = {
   id: string;
@@ -2034,22 +2034,92 @@ function GraphAnalyticsView({
   datasetReleaseId: string | null;
   scopeLabel: string;
 }) {
-  const metrics = useMemo(
-    () => datasetReleaseId && works.length <= 250 ? deriveGraphAnalytics(works) : null,
-    [datasetReleaseId, works],
-  );
-  const [calculatedAt, setCalculatedAt] = useState<string | null>(null);
+  const activeRequestId = useRef(0);
+  const [calculation, setCalculation] = useState<
+    | { scopeKey: string; status: "ready"; metrics: GraphAnalytics; calculatedAt: string }
+    | { scopeKey: string; status: "error"; error: string }
+    | null
+  >(null);
+  const scopeKey = JSON.stringify([
+    datasetReleaseId,
+    works.map(({ id, title, year, referencedWorks }) => [id, title, year, referencedWorks]),
+  ]);
   useEffect(() => {
-    const timer = window.setTimeout(() => setCalculatedAt(new Date().toISOString()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+    if (!datasetReleaseId || works.length > 250) return;
+    const requestId = ++activeRequestId.current;
+
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("./graph-analytics.worker.ts", import.meta.url), {
+        type: "module",
+      });
+    } catch {
+      const errorTimer = window.setTimeout(() => {
+        if (activeRequestId.current !== requestId) return;
+        setCalculation({
+          scopeKey,
+          status: "error",
+          error: "Graph metrics are unavailable because the calculation worker could not start.",
+        });
+      }, 0);
+      return () => {
+        activeRequestId.current += 1;
+        window.clearTimeout(errorTimer);
+      };
+    }
+
+    worker.addEventListener("message", (event: MessageEvent<{
+      requestId: number;
+      metrics?: GraphAnalytics;
+      error?: string;
+    }>) => {
+      if (
+        event.data.requestId !== requestId ||
+        activeRequestId.current !== requestId
+      ) return;
+      if (event.data.error || !event.data.metrics) {
+        setCalculation({
+          scopeKey,
+          status: "error",
+          error: event.data.error ?? "Graph metrics could not be calculated for this scope.",
+        });
+        return;
+      }
+      setCalculation({
+        scopeKey,
+        status: "ready",
+        metrics: event.data.metrics,
+        calculatedAt: new Date().toISOString(),
+      });
+    });
+    worker.addEventListener("error", () => {
+      if (activeRequestId.current !== requestId) return;
+      setCalculation({
+        scopeKey,
+        status: "error",
+        error: "Graph metrics are unavailable because the calculation worker failed.",
+      });
+    });
+    worker.postMessage({ requestId, works });
+    return () => {
+      activeRequestId.current += 1;
+      worker.terminate();
+    };
+  }, [datasetReleaseId, scopeKey, works]);
+  const currentCalculation = calculation?.scopeKey === scopeKey ? calculation : null;
   if (!datasetReleaseId) {
     return <ChartEmpty message="Graph metrics require an indexed dataset release. Search results without a release ID are not treated as indexed corpus metrics." />;
   }
   if (works.length > 250) {
     return <ChartEmpty message={`This exact metrics view is bounded to 250 works; the current scope contains ${works.length}. Narrow the indexed graph before calculating.`} />;
   }
-  if (!metrics) return <ChartEmpty message="No indexed graph data is available in this scope." />;
+  if (currentCalculation?.status === "error") {
+    return <ChartEmpty message={currentCalculation.error} />;
+  }
+  if (currentCalculation?.status !== "ready") {
+    return <ChartEmpty message="Calculating graph metrics in a worker…" />;
+  }
+  const { metrics, calculatedAt } = currentCalculation;
   const percent = (value: number | null) => value === null ? "Unavailable" : `${(value * 100).toFixed(2)}%`;
   const decimal = (value: number | null) => value === null ? "Unavailable" : value.toFixed(4);
   return (
