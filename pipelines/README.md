@@ -63,6 +63,13 @@ and keeps unknown or insufficient-coverage labels explicit. See the [candidate
 review workflow](../docs/research-workflows.md#review-semantic-citation-discovery-candidates)
 for the schema, command, and limitations.
 
+Directed graph exports can be checked against caller-reviewed adjacency and
+bounded-path expectations with `evaluate-graph-structure`. Its report records
+release and direction provenance, input hashes, duplicate and self-edge
+counts, out-of-scope edges, and explicit expectation denominators. See the
+[graph structure evaluation workflow](../docs/research-workflows.md#validate-directed-graph-structure-against-reviewed-expectations)
+for schemas and scope limitations.
+
 ## Generate and publish SPECTER2 embeddings
 
 Install the optional model dependencies, then generate a checkpointed artifact

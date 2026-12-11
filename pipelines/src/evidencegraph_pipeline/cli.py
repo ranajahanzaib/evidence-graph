@@ -22,6 +22,7 @@ from evidencegraph_pipeline.embeddings import (
     generate_specter2_embeddings,
     publish_embeddings,
 )
+from evidencegraph_pipeline.graph_structure_evaluation import evaluate_graph_structure
 from evidencegraph_pipeline.identity_evaluation import evaluate_identity_resolution
 from evidencegraph_pipeline.identity_resolution import resolve_identity_releases
 from evidencegraph_pipeline.metadata_adapters import lookup_metadata, write_observation
@@ -365,6 +366,35 @@ def evaluate_discovery_candidates_run(
         f"Evaluation {report['evaluation_id']}; reviewed candidates: {summary['candidate_count']}; "
         f"unknown duplicate labels: {summary['duplicate_status'].get('unknown', 0)}; "
         f"unknown topical labels: {summary['topical_relation'].get('unknown', 0)}"
+    )
+    console.print(f"Evaluation report: {output}")
+
+
+@app.command("evaluate-graph-structure")
+def evaluate_graph_structure_run(
+    edges: Path = typer.Option(
+        ..., "--edges", exists=True, dir_okay=False,
+        help="Versioned directed citation edge JSONL file.",
+    ),
+    expectations: Path = typer.Option(
+        ..., "--expectations", exists=True, dir_okay=False,
+        help="Versioned reviewed adjacency and path expectations JSONL file.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned evaluation report."
+    ),
+) -> None:
+    try:
+        report = evaluate_graph_structure(edges, expectations, output)
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Graph structure evaluation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    metrics = report["metrics"]
+    console.print(
+        f"Evaluation {report['evaluation_id']}; adjacency: "
+        f"{metrics['adjacency']['matched']}/{metrics['adjacency']['denominator']}; "
+        f"paths: {metrics['paths']['matched']}/{metrics['paths']['denominator']}; "
+        f"out-of-scope edges: {metrics['out_of_scope_edge_count']}"
     )
     console.print(f"Evaluation report: {output}")
 

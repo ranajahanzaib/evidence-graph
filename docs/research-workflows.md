@@ -321,6 +321,53 @@ apply only to the indexed graph and search limit recorded by the caller.
 Reviewed candidates remain exploratory and do not establish neglected,
 replicated, or absent science.
 
+### Validate directed graph structure against reviewed expectations
+
+The offline `evaluate-graph-structure` command compares a caller-supplied,
+directed edge export with reviewed adjacency and bounded-path expectations.
+Both JSONL files begin with a manifest that records dataset ID, source release
+IDs, citation direction, retrieval time, and license note. The expectations
+manifest also lists the complete `scope_work_ids` inventory for the evaluation.
+Use `references` for outgoing cited works and `citations` for incoming citing
+works. These directions are checked and never reversed implicitly.
+
+Edge rows use `source_work_id`, `target_work_id`, and one or more `source_ids`.
+Expectation rows can list a complete outgoing neighbor set for a work, or a
+bounded path query with an expected path, `no_path_within_limit`,
+`not_assessed`, or `insufficient_coverage` status. Empty `target_work_ids` is
+valid when the reviewed work has no in-scope outgoing neighbors. These are
+schema examples only; provide records, source IDs, and reviewed expectations
+supported by the actual release and review evidence.
+
+```json
+{"record_type":"manifest","schema_version":1,"dataset_id":"edge-export-id","source_release_ids":["release-id"],"citation_direction":"references","retrieved_at":"2026-01-01T00:00:00Z","license_note":"license identifier or note"}
+{"record_type":"edge","source_work_id":"provider::work-id-1","target_work_id":"provider::work-id-2","source_ids":["provider-edge-record-id"]}
+```
+
+```json
+{"record_type":"manifest","schema_version":1,"dataset_id":"reviewed-graph-check-id","source_release_ids":["release-id"],"citation_direction":"references","retrieved_at":"2026-01-02T00:00:00Z","license_note":"license identifier or note","scope_work_ids":["provider::work-id-1","provider::work-id-2"]}
+{"record_type":"adjacency_expectation","source_work_id":"provider::work-id-1","target_work_ids":["provider::work-id-2"]}
+{"record_type":"path_expectation","query_id":"reviewed-path-1","source_work_id":"provider::work-id-1","target_work_id":"provider::work-id-2","max_depth":1,"expected_status":"path","expected_path":["provider::work-id-1","provider::work-id-2"]}
+```
+
+```bash
+uv run --project pipelines evidencegraph-pipeline evaluate-graph-structure \
+  --edges data/evaluation/citation-edges.jsonl \
+  --expectations data/evaluation/reviewed-graph-expectations.jsonl \
+  --output data/evaluation/graph-structure-report.json
+```
+
+Reports include both input hashes, deterministic evaluation ID, release and
+direction provenance, adjacency matches with missing and unexpected
+neighbors, bounded paths, duplicate and self-edge counts, out-of-scope edge
+counts, and declared but uncovered scope works. Adjacency expectations are
+complete for their named source work only; uncovered works are reported and
+excluded from that denominator. `no_path_within_limit` is bounded to the
+supplied graph and depth. Not-assessed and insufficient-coverage path
+expectations remain visible and are excluded from path accuracy denominators.
+No citation is inferred from semantic similarity, and the report does not
+establish corpus-wide graph completeness.
+
 ## Analytics and discovery
 
 The current application reports counts for returned works and observed edges
