@@ -102,6 +102,7 @@ Run the evaluator with selected cutoff ranks:
 uv run --project pipelines evidencegraph-pipeline evaluate-semantic-retrieval \
   --rankings data/evaluation/rankings.jsonl \
   --judgments data/evaluation/reviewed-relevance.jsonl \
+  --training-works data/evaluation/training-work-ids.jsonl \
   --ks 1,5,10 \
   --output data/evaluation/semantic-retrieval-report.json
 ```
@@ -117,6 +118,23 @@ estimate corpus-wide retrieval quality. `judgment_coverage_at_k` reports the
 pooled number of returned work IDs with explicit labels divided by the number
 of work IDs actually returned at K. It is unknown when no IDs were returned;
 it describes label completeness, not relevance quality.
+
+Both retrieval evaluators accept an optional `--training-works` inventory to
+compare exact canonical work IDs. Run query rows may include `query_work_id`;
+free-text queries without a work ID have query overlap marked `not_assessed`.
+Reports include the inventory provenance and hash, exact query and returned
+work overlap counts, and a deterministic sample limited to 100 IDs. Without an
+inventory, overlap is `not_assessed`, not zero. Exact ID comparison cannot
+detect versions, titles, text, or training records omitted from the inventory.
+
+The inventory is JSONL with a provenance manifest followed by one record for
+each work ID. Provide caller-maintained data and accurate source, release,
+recording date, method, and license details:
+
+```json
+{"record_type":"manifest","schema_version":1,"training_set_id":"training-set-id","source":"describe the source","source_release_ids":["source-release-id"],"recorded_at":"2026-01-01T00:00:00Z","inventory_method":"describe how work IDs were enumerated","license_note":"license identifier or note"}
+{"record_type":"work","work_id":"provider::canonical-work-id"}
+```
 
 ## Evaluate directed citation retrieval against reviewed edges
 
@@ -151,6 +169,7 @@ Run the evaluator with selected cutoff ranks:
 uv run --project pipelines evidencegraph-pipeline evaluate-citation-retrieval \
   --rankings data/evaluation/citation-rankings.jsonl \
   --judgments data/evaluation/reviewed-citation-edges.jsonl \
+  --training-works data/evaluation/training-work-ids.jsonl \
   --ks 1,5,10 \
   --output data/evaluation/citation-retrieval-report.json
 ```
@@ -163,7 +182,9 @@ denominator; MRR uses every supplied query. Results apply only to the supplied
 rankings, reviewed edges, direction, and release. Incomplete labels can bias
 the metrics. `judgment_coverage_at_k` reports the pooled labeled returned IDs
 over all IDs actually returned at K; it is unknown when none were returned and
-does not measure retrieval quality. Training/test overlap is not assessed.
+does not measure retrieval quality. Without `--training-works`, training/test
+overlap is not assessed; with an inventory, only exact work-ID overlap is
+measured as described above.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,

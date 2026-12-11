@@ -42,7 +42,9 @@ only to the supplied rankings and judgments. See the [semantic retrieval
 evaluation workflow](../docs/research-workflows.md#evaluate-semantic-retrieval-against-reviewed-judgments)
 for the JSONL schemas, limitations, and command example. Reports also show
 judgment coverage among returned results at each K, separately from relevance
-metrics.
+metrics. Both retrieval commands can accept a caller-maintained training work
+ID inventory and report exact query and returned-work overlap; absent inventory
+is recorded as not assessed.
 
 Directed citation-neighbor retrieval can be evaluated offline against
 caller-maintained reviewed edge labels. The run and judgment manifests must

@@ -223,9 +223,22 @@ def evaluate_semantic_retrieval_run(
         ..., "--output", "-o", help="New path for the versioned evaluation report."
     ),
     ks: str = typer.Option("1,5,10", "--ks", help="Comma-separated cutoff ranks from 1 through 1000."),
+    training_works: Path | None = typer.Option(
+        None,
+        "--training-works",
+        exists=True,
+        dir_okay=False,
+        help="Optional provenance-bearing JSONL inventory of training work IDs.",
+    ),
 ) -> None:
     try:
-        report = evaluate_semantic_retrieval(rankings, judgments, output, ks=parse_ks(ks))
+        report = evaluate_semantic_retrieval(
+            rankings,
+            judgments,
+            output,
+            ks=parse_ks(ks),
+            training_file=training_works,
+        )
     except (ValueError, TypeError, FileExistsError, OSError) as error:
         console.print(f"[red]Semantic retrieval evaluation failed:[/red] {error}")
         raise typer.Exit(code=1) from error
@@ -241,6 +254,21 @@ def evaluate_semantic_retrieval_run(
             f"recall={metrics['recall_at_k'][str(k)]['value']}; "
             f"nDCG={metrics['ndcg_at_k'][str(k)]['value']}"
         )
+    overlap = report["training_overlap"]
+    if overlap["status"] == "assessed":
+        returned = overlap["returned_work_overlap"]
+        query = overlap["query_work_overlap"]
+        query_summary = (
+            f"{query['overlap_count']}/{query['identifier_count']}"
+            if query["status"] == "assessed"
+            else "not assessed"
+        )
+        console.print(
+            f"Exact training overlap: query work IDs {query_summary}; "
+            f"returned work IDs {returned['overlap_count']}/{returned['identifier_count']}"
+        )
+    else:
+        console.print("Exact training overlap: not assessed (supply --training-works to check)")
     console.print(f"Evaluation report: {output}")
 
 
@@ -258,9 +286,22 @@ def evaluate_citation_retrieval_run(
         ..., "--output", "-o", help="New path for the versioned evaluation report."
     ),
     ks: str = typer.Option("1,5,10", "--ks", help="Comma-separated cutoff ranks from 1 through 1000."),
+    training_works: Path | None = typer.Option(
+        None,
+        "--training-works",
+        exists=True,
+        dir_okay=False,
+        help="Optional provenance-bearing JSONL inventory of training work IDs.",
+    ),
 ) -> None:
     try:
-        report = evaluate_citation_retrieval(rankings, judgments, output, ks=parse_ks(ks))
+        report = evaluate_citation_retrieval(
+            rankings,
+            judgments,
+            output,
+            ks=parse_ks(ks),
+            training_file=training_works,
+        )
     except (ValueError, TypeError, FileExistsError, OSError) as error:
         console.print(f"[red]Citation retrieval evaluation failed:[/red] {error}")
         raise typer.Exit(code=1) from error
@@ -275,6 +316,17 @@ def evaluate_citation_retrieval_run(
             f"recall={metrics['recall_at_k'][str(k)]['value']}; "
             f"nDCG={metrics['ndcg_at_k'][str(k)]['value']}"
         )
+    overlap = report["training_overlap"]
+    if overlap["status"] == "assessed":
+        query = overlap["query_work_overlap"]
+        console.print(
+            f"Exact training overlap: query work IDs {query['overlap_count']}/"
+            f"{query['identifier_count']}; returned work IDs "
+            f"{overlap['returned_work_overlap']['overlap_count']}/"
+            f"{overlap['returned_work_overlap']['identifier_count']}"
+        )
+    else:
+        console.print("Exact training overlap: not assessed (supply --training-works to check)")
     console.print(f"Evaluation report: {output}")
 
 
