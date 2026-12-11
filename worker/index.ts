@@ -452,20 +452,24 @@ async function relationships(request: Request, env: Env) {
   const direction = params.get("direction");
   const limit = Number(params.get("limit") ?? 24);
   const offset = Number(params.get("offset") ?? 0);
+  const rawCursor = params.get("cursor");
+  const cursor = rawCursor?.trim() || null;
   const apiBase = env.EVIDENCEGRAPH_API_URL?.replace(/\/$/, "");
   if (
     (!rawWorkId && !params.get("sourceId")) ||
-    (!id && !apiBase) ||
+    (!id && !apiBase && !cursor) ||
     (direction !== "references" && direction !== "citations") ||
     !Number.isInteger(limit) ||
     limit < 1 ||
     limit > 50 ||
+    (params.has("cursor") && (!cursor || cursor.length > 256 || /[\u0000-\u001f\u007f]/.test(cursor))) ||
+    (cursor !== null && params.has("offset")) ||
     !Number.isInteger(offset) ||
     offset < 0 ||
-    offset > 200
+    (!cursor && offset > 200)
   ) {
     return error(
-      "Provide an OpenAlex work, direction (references or citations), limit (1–50), and offset (0–200).",
+      "Provide a work, direction (references or citations), limit (1–50), and either a valid cursor or offset (0–200).",
       400,
     );
   }
@@ -478,12 +482,25 @@ async function relationships(request: Request, env: Env) {
         indexedId,
         direction,
         limit,
-        { offset, signal: AbortSignal.timeout(12_000) },
+        { ...(cursor ? { cursor } : { offset }), signal: AbortSignal.timeout(12_000) },
       );
       return json(indexed.data, 200, indexed.requestId);
     } catch {
+      if (cursor) {
+        return error(
+          "The indexed citation neighborhood could not continue from this cursor. Retry when the indexed source is available.",
+          503,
+        );
+      }
       // The indexed API is optional; continue with the live OpenAlex path.
     }
+  }
+
+  if (cursor) {
+    return error(
+      "Indexed cursor pagination is unavailable because the indexed source is not configured.",
+      503,
+    );
   }
 
   if (!id)
