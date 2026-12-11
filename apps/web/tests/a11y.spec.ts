@@ -97,6 +97,39 @@ async function loadWorkspace(
   ).toBeVisible();
 }
 
+async function interceptPendingRelationshipExpansion(page: Page) {
+  let requestStarted!: () => void;
+  let releaseResponse!: () => void;
+  let requestWasAborted = false;
+  const started = new Promise<void>((resolve) => {
+    requestStarted = resolve;
+  });
+  const responseGate = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  page.on("requestfailed", (request) => {
+    if (new URL(request.url()).pathname === "/api/relationships") {
+      requestWasAborted = true;
+    }
+  });
+  await page.route("**/api/relationships**", async (route) => {
+    requestStarted();
+    await responseGate;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source: "EvidenceGraph indexed release",
+        retrievedAt: "2026-12-11T00:00:00Z",
+        datasetReleaseId: "fixture-release",
+        total: 1,
+        works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+      }),
+    }).catch(() => undefined);
+  });
+  return { started, releaseResponse: () => releaseResponse(), wasAborted: () => requestWasAborted };
+}
+
 test("citation context inspector renders provider text as inert text with provenance", async ({ page }) => {
   const hostileText = '<img src=x onerror="alert(1)"> source passage';
   await loadWorkspace(page, {
@@ -338,6 +371,32 @@ test("search sends a references expansion request for the selected work", async 
   const requestedUrl = new URL(requestedUrls[0]);
   expect(requestedUrl.searchParams.get("direction")).toBe("references");
   expect(requestedUrl.searchParams.get("workId")).toBe(works[1].id);
+});
+
+test("relationship expansion can be cancelled without adding works or reporting an error", async ({ page }) => {
+  const pending = await interceptPendingRelationshipExpansion(page);
+  await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  await page.getByRole("button", { name: /Expand references/ }).click();
+  await pending.started;
+  await page.getByRole("button", { name: "Cancel relationship expansion" }).click();
+  await expect.poll(pending.wasAborted).toBe(true);
+  pending.releaseResponse();
+  await expect(page.getByRole("button", { name: "Cancel relationship expansion" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(page.getByText("Expanded Fixture Work")).toHaveCount(0);
+});
+
+test("changing the selected work cancels expansion and discards its response", async ({ page }) => {
+  const pending = await interceptPendingRelationshipExpansion(page);
+  await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  await page.getByRole("button", { name: /Expand references/ }).click();
+  await pending.started;
+  await page.getByRole("button", { name: new RegExp(works[0].title) }).first().click();
+  await expect.poll(pending.wasAborted).toBe(true);
+  pending.releaseResponse();
+  await expect(page.getByRole("heading", { name: works[0].title })).toBeVisible();
+  await expect(page.getByText("Expanded Fixture Work")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
 test("comparison and graph export retain the selected works and provenance", async ({ page }) => {
