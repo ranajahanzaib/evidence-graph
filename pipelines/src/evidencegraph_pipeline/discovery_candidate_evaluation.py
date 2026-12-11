@@ -230,18 +230,22 @@ def _counts(values: list[str]) -> dict[str, int]:
 
 
 def evaluate_discovery_candidates(
-    input_file: Path, output_file: Path
+    input_file: Path, output_file: Path, include_candidate_details: bool = False
 ) -> dict[str, Any]:
     """Summarize caller-reviewed semantic-citation candidates without ranking claims."""
     input_file, output_file = Path(input_file), Path(output_file)
     if output_file.exists():
         raise FileExistsError(f"Evaluation output already exists: {output_file}.")
     manifest, candidates, input_sha256 = _read_candidates(input_file)
+    evaluation_inputs: dict[str, str | bool] = {
+        "inputSha256": input_sha256,
+        "evaluatorVersion": EVALUATOR_VERSION,
+    }
+    if include_candidate_details:
+        evaluation_inputs["includeCandidateDetails"] = True
     evaluation_id = _sha256(
         json.dumps(
-            {"inputSha256": input_sha256, "evaluatorVersion": EVALUATOR_VERSION},
-            sort_keys=True,
-            separators=(",", ":"),
+            evaluation_inputs, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
     )
     report = {
@@ -251,6 +255,16 @@ def evaluate_discovery_candidates(
         "evaluator_version": EVALUATOR_VERSION,
         "candidate_set": manifest,
         "input_file_sha256": input_sha256,
+        **(
+            {
+                "configuration": {"include_candidate_details": True},
+                "candidate_details": sorted(
+                    candidates, key=lambda row: row["candidate_id"]
+                ),
+            }
+            if include_candidate_details
+            else {}
+        ),
         "summary": {
             "candidate_count": len(candidates),
             "duplicate_status": _counts(
