@@ -64,6 +64,8 @@ does not calculate algorithmic clusters.
 - `direction=references` returns indexed cited works; `direction=citations` returns indexed works that cite the selected work.
 - `limit` defaults to 24 and is bounded to 1–50. `offset` defaults to 0 and is bounded to 0–10,000 for existing clients. New clients can use `nextCursor` to continue after the last relationship ID; do not combine `cursor` and nonzero `offset`.
 - `total` counts relationships present in the indexed database, not the provider's global cited-by count.
+- `availableCount` repeats that full indexed relationship count, while `returnedCount` is the number of work records included on this page. A difference can occur when an edge points to a work record that is not present in the index.
+- `selectionStrategy` is `work_id_ascending`; cursor pages continue after the last relationship ID in that order.
 - Returns work metadata and the active published release identifier. It does not download a complete neighborhood or traverse multiple hops.
 - The additive `nextCursor` response field is `null` when the page is complete. Existing offset-based clients remain supported.
 
