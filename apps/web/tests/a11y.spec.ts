@@ -123,7 +123,7 @@ async function interceptPendingRelationshipExpansion(page: Page) {
         retrievedAt: "2026-12-11T00:00:00Z",
         datasetReleaseId: "fixture-release",
         total: 1,
-        works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+        works: [{ ...works[2], id: "expanded-work", title: "Expanded Fixture Work" }],
       }),
     }).catch(() => undefined);
   });
@@ -360,7 +360,7 @@ test("search sends a references expansion request for the selected work", async 
         retrievedAt: "2026-12-08T00:00:00Z",
         datasetReleaseId: null,
         total: 8,
-        works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+        works: [{ ...works[2], id: "expanded-work", title: "Expanded Fixture Work" }],
       }),
     });
   });
@@ -391,7 +391,7 @@ test("indexed relationship page counts and ordering are shown distinctly", async
       availableCount: 8,
       returnedCount: 1,
       selectionStrategy: "work_id_ascending",
-      works: [{ id: "expanded-work", title: "Expanded Fixture Work", year: 2019, doi: null }],
+      works: [{ ...works[2], id: "expanded-work", title: "Expanded Fixture Work" }],
     }),
   }));
   await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
@@ -402,7 +402,6 @@ test("indexed relationship page counts and ordering are shown distinctly", async
   const receivedResponse = await relationshipResponse;
   expect(receivedResponse.status()).toBe(200);
   const pageMetadata = page.locator(".expansion-action p").filter({ hasText: "Indexed page:" });
-  console.log("relationship expansion state", page.url(), (await page.locator("body").innerText()).slice(0, 1200));
   await expect(pageMetadata).toContainText(
     /Indexed page:\s*1 work returned from 8 available relationships\. Selection order: ascending work ID\./,
   );
