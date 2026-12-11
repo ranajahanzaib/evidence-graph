@@ -69,7 +69,7 @@ does not calculate algorithmic clusters.
 - Returns work metadata and the active published release identifier. It does not download a complete neighborhood or traverse multiple hops.
 - The additive `nextCursor` response field is `null` when the page is complete. Existing offset-based clients remain supported.
 
-The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. If it is unavailable, the route uses the selected OpenAlex work's `referenced_works` identifiers or the OpenAlex `cites` filter, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.
+The Cloudflare Worker route `GET /api/relationships` tries the Rust endpoint when `EVIDENCEGRAPH_API_URL` is configured. Indexed pages can continue with `cursor=<nextCursor>` from the previous response; do not combine a cursor with an offset. The workspace uses this cursor to continue indexed neighborhoods beyond the live-provider offset limit. If a cursor request cannot reach the indexed API, it returns an error so it is not silently reinterpreted as a live-provider page. Initial requests and live-provider fallback use offsets, with live pagination capped at offset 200. Missing records and provider scope limits can make the returned subset smaller than the reported relationship total.
 
 ## Citation context inspection
 

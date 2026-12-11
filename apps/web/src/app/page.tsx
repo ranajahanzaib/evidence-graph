@@ -119,6 +119,7 @@ type RelationshipResponse = Pick<
   availableCount?: number;
   returnedCount?: number;
   selectionStrategy?: string;
+  nextCursor?: string | null;
 };
 
 type CitationContext = {
@@ -155,6 +156,7 @@ type CitationContextError = {
 type ExpansionInfo = {
   total: number;
   nextOffset: number;
+  nextCursor?: string | null;
   loaded: number;
   source: string;
   availableCount?: number;
@@ -657,7 +659,16 @@ export default function Home() {
     const key = `${selected.id}:${direction}`;
     const current = expansionInfo[key];
     const offset = current?.nextOffset ?? 0;
-    if (current && (offset >= current.total || offset >= 200)) return;
+    const indexedPaging =
+      current?.selectionStrategy === "work_id_ascending" &&
+      current.nextCursor !== undefined;
+    const cursor = indexedPaging ? current?.nextCursor : undefined;
+    if (
+      current &&
+      (indexedPaging
+        ? !cursor
+        : offset >= current.total || offset >= 200)
+    ) return;
     const limit =
       direction === "citations"
         ? 24
@@ -674,8 +685,9 @@ export default function Home() {
         workId: selected.id,
         direction,
         limit: String(limit),
-        offset: String(offset),
       });
+      if (cursor) params.set("cursor", cursor);
+      else params.set("offset", String(offset));
       if (selected.sourceId) params.set("sourceId", selected.sourceId);
       const result = await fetch(`/api/relationships?${params}`, {
         cache: "no-store",
@@ -701,6 +713,7 @@ export default function Home() {
         [key]: {
           total: body.total ?? 0,
           nextOffset: offset + limit,
+          nextCursor: body.nextCursor,
           loaded: (previous[key]?.loaded ?? 0) + body.works.length,
           source: body.source,
           availableCount: body.availableCount,
@@ -1653,12 +1666,17 @@ export default function Home() {
                         (direction) => {
                           const key = `${selected.id}:${direction}`;
                           const info = expansionInfo[key];
+                          const indexedPaging =
+                            info?.selectionStrategy === "work_id_ascending" &&
+                            info.nextCursor !== undefined;
                           const hasMore =
                             !info ||
-                            (info.nextOffset < info.total &&
-                              info.nextOffset < 200);
+                            (indexedPaging
+                              ? Boolean(info.nextCursor)
+                              : info.nextOffset < info.total &&
+                                info.nextOffset < 200);
                           const capReached = Boolean(
-                            info && info.total > 200 && info.nextOffset >= 200,
+                            info && !indexedPaging && info.total > 200 && info.nextOffset >= 200,
                           );
                           const referenceCount =
                             direction === "references"
@@ -1730,6 +1748,7 @@ export default function Home() {
                                 </p>
                               )}
                               {info &&
+                                !indexedPaging &&
                                 info.total > 200 &&
                                 info.nextOffset >= 200 && (
                                   <p>
