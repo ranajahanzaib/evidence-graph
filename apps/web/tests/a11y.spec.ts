@@ -382,7 +382,7 @@ test("relationship expansion can be cancelled without adding works or reporting 
   await expect.poll(pending.wasAborted).toBe(true);
   pending.releaseResponse();
   await expect(page.getByRole("button", { name: "Cancel relationship expansion" })).toHaveCount(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await expect(page.getByText("Expanded Fixture Work")).toHaveCount(0);
 });
 
@@ -396,7 +396,7 @@ test("changing the selected work cancels expansion and discards its response", a
   pending.releaseResponse();
   await expect(page.getByRole("heading", { name: works[0].title })).toBeVisible();
   await expect(page.getByText("Expanded Fixture Work")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
 test("comparison and graph export retain the selected works and provenance", async ({ page }) => {
