@@ -13,6 +13,23 @@ def _jsonl(path, rows):
     return path
 
 
+def _training_inventory(path, work_ids):
+    rows = [
+        {
+            "record_type": "manifest",
+            "schema_version": 1,
+            "training_set_id": "fixture-training-set",
+            "source": "unit-test fixture",
+            "source_release_ids": ["fixture-release"],
+            "recorded_at": "2026-01-01T00:00:00Z",
+            "inventory_method": "explicit work ID list",
+            "license_note": "test fixture; no research data",
+        },
+        *({"record_type": "work", "work_id": work_id} for work_id in work_ids),
+    ]
+    return _jsonl(path, rows)
+
+
 def _inputs(tmp_path, *, run_release="release-test", judgment_release="release-test", judgments=None):
     rankings = _jsonl(
         tmp_path / "rankings.jsonl",
@@ -113,6 +130,59 @@ def test_empty_rankings_have_unknown_judgment_coverage(tmp_path):
     }
 
 
+def test_semantic_report_audits_exact_query_and_result_overlap(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    run_rows = [json.loads(line) for line in rankings.read_text().splitlines()]
+    run_rows[1]["query_work_id"] = "training-query-work"
+    _jsonl(rankings, run_rows)
+    training = _training_inventory(
+        tmp_path / "training.jsonl", ["training-query-work", "work-a"]
+    )
+
+    report = evaluate_semantic_retrieval(
+        rankings,
+        judgments,
+        tmp_path / "report.json",
+        ks=[1],
+        training_file=training,
+    )
+
+    overlap = report["training_overlap"]
+    assert overlap["status"] == "assessed"
+    assert overlap["training_work_count"] == 2
+    assert overlap["training_inventory_sha256"]
+    assert overlap["query_work_overlap"]["overlap_count"] == 1
+    assert overlap["query_work_overlap"]["missing_identifier_count"] == 1
+    assert overlap["returned_work_overlap"]["overlap_count"] == 1
+    assert overlap["returned_work_overlap"]["overlap_sample"] == ["work-a"]
+
+
+def test_training_inventory_changes_evaluation_id(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    first_inventory = _training_inventory(
+        tmp_path / "training-first.jsonl", ["training-work-a"]
+    )
+    second_inventory = _training_inventory(
+        tmp_path / "training-second.jsonl", ["training-work-b"]
+    )
+    first = evaluate_semantic_retrieval(
+        rankings,
+        judgments,
+        tmp_path / "first.json",
+        ks=[1],
+        training_file=first_inventory,
+    )
+    second = evaluate_semantic_retrieval(
+        rankings,
+        judgments,
+        tmp_path / "second.json",
+        ks=[1],
+        training_file=second_inventory,
+    )
+
+    assert first["evaluation_id"] != second["evaluation_id"]
+
+
 def test_no_positive_judgments_have_unknown_recall_and_ndcg(tmp_path):
     judgments_rows = [
         {"record_type": "query_judgments", "query_id": "q1", "judgments": [{"work_id": "work-a", "relevance": 0}]},
@@ -142,10 +212,11 @@ def test_invalid_or_mismatched_inputs_are_rejected(tmp_path, options, match):
 def test_cli_writes_report_and_does_not_overwrite(tmp_path):
     rankings, judgments = _inputs(tmp_path)
     output = tmp_path / "report.json"
+    training = _training_inventory(tmp_path / "training.jsonl", ["work-a"])
     runner = CliRunner()
     result = runner.invoke(
         app,
-        ["evaluate-semantic-retrieval", "--rankings", str(rankings), "--judgments", str(judgments), "--output", str(output), "--ks", "1,3"],
+        ["evaluate-semantic-retrieval", "--rankings", str(rankings), "--judgments", str(judgments), "--training-works", str(training), "--output", str(output), "--ks", "1,3"],
     )
     assert result.exit_code == 0, result.output
     assert "queries: 2" in result.output

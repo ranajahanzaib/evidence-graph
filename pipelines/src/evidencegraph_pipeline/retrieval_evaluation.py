@@ -10,7 +10,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-EVALUATOR_VERSION = "1.0.0"
+from evidencegraph_pipeline.training_overlap import assess_training_overlap
+
+EVALUATOR_VERSION = "1.1.0"
 SCHEMA_VERSION = 1
 MAX_QUERIES = 10_000
 MAX_RESULTS_PER_QUERY = 10_000
@@ -69,7 +71,9 @@ def _manifest(rows: list[dict[str, Any]], record_type: str) -> tuple[dict[str, A
     return manifest, records
 
 
-def _run_input(path: Path) -> tuple[dict[str, Any], dict[str, list[str]], str]:
+def _run_input(
+    path: Path,
+) -> tuple[dict[str, Any], dict[str, list[str]], dict[str, str], str]:
     rows, digest = _read_jsonl(path)
     manifest, records = _manifest(rows, "retrieval run")
     if manifest.get("retrieval_method") != "semantic_exact":
@@ -91,6 +95,7 @@ def _run_input(path: Path) -> tuple[dict[str, Any], dict[str, list[str]], str]:
         "license_note": _text(manifest.get("license_note"), "license_note"),
     }
     rankings: dict[str, list[str]] = {}
+    query_work_ids: dict[str, str] = {}
     for index, record in enumerate(records, start=2):
         if record.get("record_type") != "query":
             raise ValueError(f"Run record {index} must have record_type 'query'.")
@@ -98,6 +103,10 @@ def _run_input(path: Path) -> tuple[dict[str, Any], dict[str, list[str]], str]:
         if query_id in rankings:
             raise ValueError(f"Duplicate query_id in retrieval run: {query_id}.")
         _text(record.get("query_text"), f"run record {index} query_text")
+        if record.get("query_work_id") is not None:
+            query_work_ids[query_id] = _text(
+                record.get("query_work_id"), f"run record {index} query_work_id"
+            )
         work_ids = record.get("work_ids")
         if not isinstance(work_ids, list) or len(work_ids) > MAX_RESULTS_PER_QUERY:
             raise ValueError(
@@ -111,7 +120,7 @@ def _run_input(path: Path) -> tuple[dict[str, Any], dict[str, list[str]], str]:
         raise ValueError("The retrieval run must contain at least one query.")
     if len(rankings) > MAX_QUERIES:
         raise ValueError(f"The retrieval run exceeds the {MAX_QUERIES} query limit.")
-    return normalized_manifest, rankings, digest
+    return normalized_manifest, rankings, query_work_ids, digest
 
 
 def _judgment_input(
@@ -260,13 +269,14 @@ def evaluate_semantic_retrieval(
     output_file: Path,
     *,
     ks: list[int] | None = None,
+    training_file: Path | None = None,
 ) -> dict[str, Any]:
     """Evaluate semantic rankings against reviewed, graded relevance judgments."""
     ranking_file, judgment_file, output_file = map(Path, (ranking_file, judgment_file, output_file))
     if output_file.exists():
         raise FileExistsError(f"Evaluation output already exists: {output_file}.")
     selected_ks = parse_ks(",".join(str(k) for k in ([1, 5, 10] if ks is None else ks)))
-    run_manifest, rankings, ranking_sha256 = _run_input(ranking_file)
+    run_manifest, rankings, query_work_ids, ranking_sha256 = _run_input(ranking_file)
     judgment_manifest, judgments, judgment_sha256 = _judgment_input(judgment_file)
     if run_manifest["dataset_release_id"] != judgment_manifest["dataset_release_id"]:
         raise ValueError("Retrieval run and judgments must use the same dataset_release_id.")
@@ -279,12 +289,16 @@ def evaluate_semantic_retrieval(
         )
 
     metrics = calculate_retrieval_metrics(rankings, judgments, selected_ks)
+    training_overlap = assess_training_overlap(
+        training_file, list(query_work_ids.values()), rankings
+    )
 
     evaluation_id = _sha256(
         json.dumps(
             {
                 "rankingSha256": ranking_sha256,
                 "judgmentSha256": judgment_sha256,
+                "trainingInventorySha256": training_overlap["training_inventory_sha256"],
                 "ks": selected_ks,
                 "evaluatorVersion": EVALUATOR_VERSION,
             },
@@ -301,6 +315,7 @@ def evaluate_semantic_retrieval(
         "judgment_set": judgment_manifest,
         "ranking_file_sha256": ranking_sha256,
         "judgment_file_sha256": judgment_sha256,
+        "training_overlap": training_overlap,
         "configuration": {
             "ks": selected_ks,
             "averaging": "macro mean across queries",
@@ -315,7 +330,8 @@ def evaluate_semantic_retrieval(
             "Unjudged retrieved works are treated as zero relevance; incomplete judgments can bias the results.",
             "Judgment coverage measures how many returned work IDs have labels; it does not measure relevance quality.",
             "Recall and nDCG exclude queries with no positive relevance judgments and report their denominator explicitly.",
-            "The evaluator does not assess training/test overlap or claim results for citation retrieval or discovery candidates.",
+            "Without a supplied training inventory, exact work-ID overlap is not assessed; exact IDs cannot detect version, title, text, or unlisted overlap.",
+            "The evaluator does not claim results for citation retrieval or discovery candidates.",
         ],
     }
     output_file.parent.mkdir(parents=True, exist_ok=True)

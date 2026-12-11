@@ -15,6 +15,23 @@ def _jsonl(path, rows):
     return path
 
 
+def _training_inventory(path, work_ids):
+    rows = [
+        {
+            "record_type": "manifest",
+            "schema_version": 1,
+            "training_set_id": "fixture-training-set",
+            "source": "unit-test fixture",
+            "source_release_ids": ["fixture-release"],
+            "recorded_at": "2026-12-01T00:00:00Z",
+            "inventory_method": "explicit work ID list",
+            "license_note": "test fixture; no research data",
+        },
+        *({"record_type": "work", "work_id": work_id} for work_id in work_ids),
+    ]
+    return _jsonl(path, rows)
+
+
 def _inputs(
     tmp_path,
     *,
@@ -131,6 +148,28 @@ def test_metrics_preserve_direction_provenance_and_denominators(tmp_path):
     assert json.loads((tmp_path / "report.json").read_text()) == report
 
 
+def test_citation_report_audits_exact_training_overlap(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    training = _training_inventory(
+        tmp_path / "training.jsonl", ["work-q", "work-b", "work-a"]
+    )
+
+    report = evaluate_citation_retrieval(
+        rankings,
+        judgments,
+        tmp_path / "report.json",
+        ks=[2],
+        training_file=training,
+    )
+
+    overlap = report["training_overlap"]
+    assert overlap["status"] == "assessed"
+    assert overlap["query_work_overlap"]["overlap_count"] == 1
+    assert overlap["query_work_overlap"]["overlap_sample"] == ["work-q"]
+    assert overlap["returned_work_overlap"]["overlap_count"] == 2
+    assert overlap["returned_work_overlap"]["overlap_sample"] == ["work-a", "work-b"]
+
+
 @pytest.mark.parametrize(
     "kwargs,match",
     [
@@ -175,6 +214,7 @@ def test_rejects_repeated_query_work_ids(tmp_path, kind):
 def test_cli_writes_report_and_does_not_overwrite(tmp_path):
     rankings, judgments = _inputs(tmp_path)
     output = tmp_path / "report.json"
+    training = _training_inventory(tmp_path / "training.jsonl", ["work-q"])
     runner = CliRunner()
     result = runner.invoke(
         app,
@@ -184,6 +224,8 @@ def test_cli_writes_report_and_does_not_overwrite(tmp_path):
             str(rankings),
             "--judgments",
             str(judgments),
+            "--training-works",
+            str(training),
             "--output",
             str(output),
             "--ks",

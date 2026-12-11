@@ -20,6 +20,7 @@ from evidencegraph_pipeline.retrieval_evaluation import (
     calculate_retrieval_metrics,
     parse_ks,
 )
+from evidencegraph_pipeline.training_overlap import assess_training_overlap
 
 CITATION_DIRECTIONS = {"references", "citations"}
 
@@ -185,6 +186,7 @@ def evaluate_citation_retrieval(
     output_file: Path,
     *,
     ks: list[int] | None = None,
+    training_file: Path | None = None,
 ) -> dict[str, Any]:
     """Evaluate directed citation-neighbor rankings against reviewed edge labels."""
     ranking_file, judgment_file, output_file = map(
@@ -222,11 +224,15 @@ def evaluate_citation_retrieval(
         raise ValueError("query_work_id values must match between run and judgments.")
 
     metrics = calculate_retrieval_metrics(rankings, judgments, selected_ks)
+    training_overlap = assess_training_overlap(
+        training_file, list(run_query_work_ids.values()), rankings
+    )
     evaluation_id = _sha256(
         json.dumps(
             {
                 "rankingSha256": ranking_sha256,
                 "judgmentSha256": judgment_sha256,
+                "trainingInventorySha256": training_overlap["training_inventory_sha256"],
                 "ks": selected_ks,
                 "evaluatorVersion": EVALUATOR_VERSION,
             },
@@ -243,6 +249,7 @@ def evaluate_citation_retrieval(
         "judgment_set": judgment_manifest,
         "ranking_file_sha256": ranking_sha256,
         "judgment_file_sha256": judgment_sha256,
+        "training_overlap": training_overlap,
         "judgment_source_ids": judgment_sources,
         "configuration": {
             "ks": selected_ks,
@@ -261,7 +268,8 @@ def evaluate_citation_retrieval(
             "Unjudged retrieved works are treated as no observed edge; incomplete judgments can bias the results.",
             "Judgment coverage measures how many returned work IDs have labels; it does not measure retrieval quality.",
             "Recall and nDCG exclude queries with no positive judgments and report their denominator explicitly.",
-            "The evaluator does not infer reverse citation edges or assess training/test overlap.",
+            "The evaluator does not infer reverse citation edges.",
+            "Without a supplied training inventory, exact work-ID overlap is not assessed; exact IDs cannot detect version, title, text, or unlisted overlap.",
         ],
     }
     output_file.parent.mkdir(parents=True, exist_ok=True)
