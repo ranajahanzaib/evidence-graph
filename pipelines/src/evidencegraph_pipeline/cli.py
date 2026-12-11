@@ -233,6 +233,11 @@ def evaluate_semantic_retrieval_run(
         dir_okay=False,
         help="Optional provenance-bearing JSONL inventory of training work IDs.",
     ),
+    include_per_query: bool = typer.Option(
+        False,
+        "--include-per-query",
+        help="Include per-query metric details in the report.",
+    ),
 ) -> None:
     try:
         report = evaluate_semantic_retrieval(
@@ -241,6 +246,7 @@ def evaluate_semantic_retrieval_run(
             output,
             ks=parse_ks(ks),
             training_file=training_works,
+            include_per_query=include_per_query,
         )
     except (ValueError, TypeError, FileExistsError, OSError) as error:
         console.print(f"[red]Semantic retrieval evaluation failed:[/red] {error}")
@@ -296,6 +302,11 @@ def evaluate_citation_retrieval_run(
         dir_okay=False,
         help="Optional provenance-bearing JSONL inventory of training work IDs.",
     ),
+    include_per_query: bool = typer.Option(
+        False,
+        "--include-per-query",
+        help="Include per-query metric details in the report.",
+    ),
 ) -> None:
     try:
         report = evaluate_citation_retrieval(
@@ -304,6 +315,7 @@ def evaluate_citation_retrieval_run(
             output,
             ks=parse_ks(ks),
             training_file=training_works,
+            include_per_query=include_per_query,
         )
     except (ValueError, TypeError, FileExistsError, OSError) as error:
         console.print(f"[red]Citation retrieval evaluation failed:[/red] {error}")

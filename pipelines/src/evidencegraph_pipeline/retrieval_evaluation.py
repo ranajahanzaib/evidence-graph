@@ -186,6 +186,8 @@ def calculate_retrieval_metrics(
     rankings: dict[str, list[str]],
     judgments: dict[str, dict[str, int]],
     selected_ks: list[int],
+    *,
+    include_per_query: bool = False,
 ) -> dict[str, Any]:
     """Calculate macro retrieval metrics for binary or graded judgments."""
     query_count = len(rankings)
@@ -213,6 +215,74 @@ def calculate_retrieval_metrics(
         if first_relevant_rank is not None:
             reciprocal_rank_sum += 1 / first_relevant_rank
     metrics["mean_reciprocal_rank"] = _mean_metric(reciprocal_rank_sum, query_count)
+
+    if include_per_query:
+        per_query: dict[str, Any] = {}
+        for query_id in sorted(rankings):
+            work_ids = rankings[query_id]
+            judged = judgments[query_id]
+            first_relevant_rank = next(
+                (
+                    rank
+                    for rank, work_id in enumerate(work_ids, start=1)
+                    if judged.get(work_id, 0) > 0
+                ),
+                None,
+            )
+            query_metrics: dict[str, Any] = {
+                "mean_reciprocal_rank": (
+                    {
+                        "value": round(1 / first_relevant_rank, 12)
+                        if first_relevant_rank is not None
+                        else 0.0,
+                        "first_relevant_rank": first_relevant_rank,
+                        "denominator_queries": 1,
+                    }
+                ),
+                "precision_at_k": {},
+                "recall_at_k": {},
+                "ndcg_at_k": {},
+                "judgment_coverage_at_k": {},
+            }
+            relevant_grades = [grade for grade in judged.values() if grade > 0]
+            for k in selected_ks:
+                top = work_ids[:k]
+                hits = sum(judged.get(work_id, 0) > 0 for work_id in top)
+                judged_count = sum(work_id in judged for work_id in top)
+                returned_count = len(top)
+                actual_dcg = _dcg([judged.get(work_id, 0) for work_id in top])
+                ideal_dcg = _dcg(sorted(judged.values(), reverse=True)[:k])
+                query_metrics["precision_at_k"][str(k)] = {
+                    "value": round(hits / k, 12),
+                    "relevant_returned_count": hits,
+                    "returned_result_count": returned_count,
+                    "denominator_per_query": k,
+                }
+                query_metrics["recall_at_k"][str(k)] = {
+                    "value": (
+                        round(hits / len(relevant_grades), 12)
+                        if relevant_grades
+                        else None
+                    ),
+                    "relevant_retrieved_count": hits,
+                    "relevant_judgment_count": len(relevant_grades),
+                }
+                query_metrics["ndcg_at_k"][str(k)] = {
+                    "value": round(actual_dcg / ideal_dcg, 12)
+                    if ideal_dcg > 0
+                    else None,
+                    "dcg": round(actual_dcg, 12),
+                    "ideal_dcg": round(ideal_dcg, 12),
+                }
+                query_metrics["judgment_coverage_at_k"][str(k)] = {
+                    "value": round(judged_count / returned_count, 12)
+                    if returned_count
+                    else None,
+                    "judged_result_count": judged_count,
+                    "returned_result_count": returned_count,
+                }
+            per_query[query_id] = query_metrics
+        metrics["per_query"] = per_query
 
     for k in selected_ks:
         precision_sum = recall_sum = ndcg_sum = 0.0
@@ -270,6 +340,7 @@ def evaluate_semantic_retrieval(
     *,
     ks: list[int] | None = None,
     training_file: Path | None = None,
+    include_per_query: bool = False,
 ) -> dict[str, Any]:
     """Evaluate semantic rankings against reviewed, graded relevance judgments."""
     ranking_file, judgment_file, output_file = map(Path, (ranking_file, judgment_file, output_file))
@@ -288,20 +359,25 @@ def evaluate_semantic_retrieval(
             f"missing run queries={extra[:5]}."
         )
 
-    metrics = calculate_retrieval_metrics(rankings, judgments, selected_ks)
+    metrics = calculate_retrieval_metrics(
+        rankings, judgments, selected_ks, include_per_query=include_per_query
+    )
     training_overlap = assess_training_overlap(
         training_file, list(query_work_ids.values()), rankings
     )
 
+    evaluation_inputs = {
+        "rankingSha256": ranking_sha256,
+        "judgmentSha256": judgment_sha256,
+        "trainingInventorySha256": training_overlap["training_inventory_sha256"],
+        "ks": selected_ks,
+        "evaluatorVersion": EVALUATOR_VERSION,
+    }
+    if include_per_query:
+        evaluation_inputs["includePerQuery"] = True
     evaluation_id = _sha256(
         json.dumps(
-            {
-                "rankingSha256": ranking_sha256,
-                "judgmentSha256": judgment_sha256,
-                "trainingInventorySha256": training_overlap["training_inventory_sha256"],
-                "ks": selected_ks,
-                "evaluatorVersion": EVALUATOR_VERSION,
-            },
+            evaluation_inputs,
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -323,6 +399,7 @@ def evaluate_semantic_retrieval(
             "precision_denominator": "requested K, including unfilled result positions",
             "judgment_coverage_denominator": "returned result IDs at K, excluding unfilled positions",
             "relevance_grades": {"0": "not relevant", "1": "low", "2": "medium", "3": "high"},
+            **({"per_query_metrics": True} if include_per_query else {}),
         },
         "metrics": metrics,
         "limitations": [

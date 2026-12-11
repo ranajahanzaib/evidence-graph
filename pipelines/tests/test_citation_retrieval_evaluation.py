@@ -148,6 +148,24 @@ def test_metrics_preserve_direction_provenance_and_denominators(tmp_path):
     assert json.loads((tmp_path / "report.json").read_text()) == report
 
 
+def test_optional_per_query_metrics_are_available_for_citation_retrieval(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+
+    report = evaluate_citation_retrieval(
+        rankings,
+        judgments,
+        tmp_path / "report.json",
+        ks=[2],
+        include_per_query=True,
+    )
+
+    per_query = report["metrics"]["per_query"]
+    assert per_query["q1"]["mean_reciprocal_rank"]["first_relevant_rank"] == 2
+    assert per_query["q1"]["recall_at_k"]["2"]["value"] == 1.0
+    assert per_query["q2"]["recall_at_k"]["2"]["value"] == 0.0
+    assert report["configuration"]["per_query_metrics"] is True
+
+
 def test_citation_report_audits_exact_training_overlap(tmp_path):
     rankings, judgments = _inputs(tmp_path)
     training = _training_inventory(
@@ -230,10 +248,12 @@ def test_cli_writes_report_and_does_not_overwrite(tmp_path):
             str(output),
             "--ks",
             "1,2",
+            "--include-per-query",
         ],
     )
     assert result.exit_code == 0, result.output
     assert "queries: 2" in result.output
+    assert "per_query" in json.loads(output.read_text())["metrics"]
     rerun = runner.invoke(
         app,
         [

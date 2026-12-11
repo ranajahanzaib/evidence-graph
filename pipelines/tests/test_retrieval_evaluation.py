@@ -91,8 +91,74 @@ def test_metrics_include_explicit_macro_denominators_and_provenance(tmp_path):
         "judged_result_count": 2,
         "returned_result_count": 2,
     }
+    assert "per_query" not in report["metrics"]
     assert report["ranking_file_sha256"]
     assert json.loads((tmp_path / "report.json").read_text()) == report
+
+
+def test_optional_per_query_metrics_preserve_denominators_and_unknowns(tmp_path):
+    rankings, judgments = _inputs(tmp_path)
+    rows = [json.loads(line) for line in rankings.read_text().splitlines()]
+    rows[1]["work_ids"] = ["work-a", "unjudged-work"]
+    rows[2]["work_ids"] = []
+    _jsonl(rankings, rows)
+
+    report = evaluate_semantic_retrieval(rankings, judgments, tmp_path / "report.json", ks=[2], include_per_query=True)
+    aggregate = evaluate_semantic_retrieval(
+        rankings, judgments, tmp_path / "aggregate.json", ks=[2]
+    )
+
+    per_query = report["metrics"]["per_query"]
+    assert list(per_query) == ["q1", "q2"]
+    assert per_query["q1"]["mean_reciprocal_rank"] == {
+        "value": 1.0,
+        "first_relevant_rank": 1,
+        "denominator_queries": 1,
+    }
+    assert per_query["q1"]["precision_at_k"]["2"]["value"] == 0.5
+    assert per_query["q1"]["recall_at_k"]["2"] == {
+        "value": 0.5,
+        "relevant_retrieved_count": 1,
+        "relevant_judgment_count": 2,
+    }
+    assert per_query["q1"]["judgment_coverage_at_k"]["2"] == {
+        "value": 0.5,
+        "judged_result_count": 1,
+        "returned_result_count": 2,
+    }
+    assert per_query["q2"]["mean_reciprocal_rank"] == {
+        "value": 0.0,
+        "first_relevant_rank": None,
+        "denominator_queries": 1,
+    }
+    assert per_query["q2"]["recall_at_k"]["2"]["value"] is None
+    assert per_query["q2"]["ndcg_at_k"]["2"]["value"] is None
+    assert per_query["q2"]["judgment_coverage_at_k"]["2"]["value"] is None
+    assert report["metrics"]["mean_reciprocal_rank"]["sum_per_query"] == sum(row["mean_reciprocal_rank"]["value"] for row in per_query.values())
+    assert report["metrics"]["precision_at_k"]["2"]["value"] == sum(row["precision_at_k"]["2"]["value"] for row in per_query.values()) / 2
+    assert report["metrics"]["recall_at_k"]["2"]["sum_per_query"] == sum(
+        row["recall_at_k"]["2"]["value"]
+        for row in per_query.values()
+        if row["recall_at_k"]["2"]["value"] is not None
+    )
+    assert report["metrics"]["ndcg_at_k"]["2"]["sum_per_query"] == sum(
+        row["ndcg_at_k"]["2"]["value"]
+        for row in per_query.values()
+        if row["ndcg_at_k"]["2"]["value"] is not None
+    )
+    assert report["metrics"]["judgment_coverage_at_k"]["2"] == {
+        "value": 0.5,
+        "judged_result_count": sum(
+            row["judgment_coverage_at_k"]["2"]["judged_result_count"]
+            for row in per_query.values()
+        ),
+        "returned_result_count": sum(
+            row["judgment_coverage_at_k"]["2"]["returned_result_count"]
+            for row in per_query.values()
+        ),
+    }
+    assert aggregate["evaluation_id"] != report["evaluation_id"]
+    assert report["configuration"]["per_query_metrics"] is True
 
 
 def test_judgment_coverage_exposes_unjudged_returned_works(tmp_path):
@@ -216,10 +282,11 @@ def test_cli_writes_report_and_does_not_overwrite(tmp_path):
     runner = CliRunner()
     result = runner.invoke(
         app,
-        ["evaluate-semantic-retrieval", "--rankings", str(rankings), "--judgments", str(judgments), "--training-works", str(training), "--output", str(output), "--ks", "1,3"],
+        ["evaluate-semantic-retrieval", "--rankings", str(rankings), "--judgments", str(judgments), "--training-works", str(training), "--output", str(output), "--ks", "1,3", "--include-per-query"],
     )
     assert result.exit_code == 0, result.output
     assert "queries: 2" in result.output
+    assert "per_query" in json.loads(output.read_text())["metrics"]
     rerun = runner.invoke(
         app,
         ["evaluate-semantic-retrieval", "--rankings", str(rankings), "--judgments", str(judgments), "--output", str(output)],

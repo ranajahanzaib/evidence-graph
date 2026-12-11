@@ -187,6 +187,7 @@ def evaluate_citation_retrieval(
     *,
     ks: list[int] | None = None,
     training_file: Path | None = None,
+    include_per_query: bool = False,
 ) -> dict[str, Any]:
     """Evaluate directed citation-neighbor rankings against reviewed edge labels."""
     ranking_file, judgment_file, output_file = map(
@@ -223,19 +224,24 @@ def evaluate_citation_retrieval(
     if run_query_work_ids != judgment_query_work_ids:
         raise ValueError("query_work_id values must match between run and judgments.")
 
-    metrics = calculate_retrieval_metrics(rankings, judgments, selected_ks)
+    metrics = calculate_retrieval_metrics(
+        rankings, judgments, selected_ks, include_per_query=include_per_query
+    )
     training_overlap = assess_training_overlap(
         training_file, list(run_query_work_ids.values()), rankings
     )
+    evaluation_inputs = {
+        "rankingSha256": ranking_sha256,
+        "judgmentSha256": judgment_sha256,
+        "trainingInventorySha256": training_overlap["training_inventory_sha256"],
+        "ks": selected_ks,
+        "evaluatorVersion": EVALUATOR_VERSION,
+    }
+    if include_per_query:
+        evaluation_inputs["includePerQuery"] = True
     evaluation_id = _sha256(
         json.dumps(
-            {
-                "rankingSha256": ranking_sha256,
-                "judgmentSha256": judgment_sha256,
-                "trainingInventorySha256": training_overlap["training_inventory_sha256"],
-                "ks": selected_ks,
-                "evaluatorVersion": EVALUATOR_VERSION,
-            },
+            evaluation_inputs,
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -261,6 +267,7 @@ def evaluate_citation_retrieval(
                 "0": "no reviewed directed citation edge",
                 "1": "reviewed directed citation edge",
             },
+            **({"per_query_metrics": True} if include_per_query else {}),
         },
         "metrics": metrics,
         "limitations": [
