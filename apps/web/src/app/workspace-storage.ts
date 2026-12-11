@@ -2,6 +2,7 @@ export const WORKSPACE_STORAGE_KEY = "evidencegraph.local-workspaces.v1";
 export const MAX_WORKSPACE_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_COLLECTIONS = 50;
 export const MAX_COLLECTION_WORKS = 500;
+export const MAX_GRAPH_WORKS = 500;
 export const MAX_SAVED_WORKSPACES = 50;
 
 export type LocalCollection = {
@@ -262,7 +263,7 @@ export function parseWorkspaceLibrary(value: unknown): LocalWorkspaceLibrary {
       if (
         !isRecord(response) ||
         !Array.isArray(response.works) ||
-        response.works.length > 500 ||
+        response.works.length > MAX_GRAPH_WORKS ||
         typeof response.source !== "string" ||
         typeof response.retrievedAt !== "string" ||
         (response.datasetReleaseId !== null &&
@@ -278,7 +279,7 @@ export function parseWorkspaceLibrary(value: unknown): LocalWorkspaceLibrary {
     }
     if (
       !Array.isArray(snapshot.expandedWorks) ||
-      snapshot.expandedWorks.length > 500
+      snapshot.expandedWorks.length > MAX_GRAPH_WORKS
     )
       throw new Error("A saved session exceeds the expanded-work limit.");
     if (snapshot.expandedWorks.some((work) => !isStoredWork(work)))
@@ -327,13 +328,13 @@ export function parseWorkspaceLibrary(value: unknown): LocalWorkspaceLibrary {
       throw new Error("A saved session has invalid filters or selected works.");
     if (
       !Array.isArray(snapshot.graphNodeIds) ||
-      snapshot.graphNodeIds.length > 500 ||
+      snapshot.graphNodeIds.length > MAX_GRAPH_WORKS ||
       snapshot.graphNodeIds.some(
         (id) => typeof id !== "string" || id.length > 256,
       ) ||
       new Set(snapshot.graphNodeIds).size !== snapshot.graphNodeIds.length ||
       !Array.isArray(snapshot.graphNodes) ||
-      snapshot.graphNodes.length > 500 ||
+      snapshot.graphNodes.length > MAX_GRAPH_WORKS ||
       !Array.isArray(snapshot.graphEdges) ||
       snapshot.graphEdges.length > 250000
     )

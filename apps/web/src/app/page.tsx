@@ -54,6 +54,7 @@ import {
   encodeWorkspaceLibrary,
   getEmptyWorkspaceLibrarySnapshot,
   getWorkspaceLibrarySnapshot,
+  MAX_GRAPH_WORKS,
   MAX_WORKSPACE_FILE_BYTES,
   parseWorkspaceLibrary,
   subscribeWorkspaceLibrary,
@@ -655,7 +656,7 @@ export default function Home() {
   }, []);
 
   const expandRelationships = async (direction: "references" | "citations") => {
-    if (!selected) return;
+    if (!selected || graphWorks.length >= MAX_GRAPH_WORKS) return;
     const key = `${selected.id}:${direction}`;
     const current = expansionInfo[key];
     const offset = current?.nextOffset ?? 0;
@@ -700,12 +701,25 @@ export default function Home() {
         throw new Error("error" in body ? body.error : undefined);
       }
       const knownWorkIds = new Set(graphWorks.map((work) => work.id));
-      const addedCount = body.works.filter(
-        (work) => !knownWorkIds.has(work.id),
-      ).length;
+      const newWorkIds = new Set(
+        body.works
+          .filter((work) => !knownWorkIds.has(work.id))
+          .map((work) => work.id),
+      );
+      const newWorks = newWorkIds.size;
+      const remainingSlots = Math.max(0, MAX_GRAPH_WORKS - graphWorks.length);
+      const addedCount = Math.min(newWorks, remainingSlots);
+      const stoppedAtGraphLimit = newWorks > remainingSlots;
       setExpandedWorks((previous) => {
         const byId = new Map(previous.map((work) => [work.id, work]));
-        for (const work of body.works) byId.set(work.id, work);
+        let slots = remainingSlots;
+        for (const work of body.works) {
+          if (!knownWorkIds.has(work.id) && !byId.has(work.id)) {
+            if (slots <= 0) continue;
+            slots -= 1;
+          }
+          byId.set(work.id, work);
+        }
         return [...byId.values()];
       });
       setExpansionInfo((previous) => ({
@@ -725,7 +739,9 @@ export default function Home() {
         direction === "references" ? "referenced works" : "citing works";
       const indexedScope = body.source.toLowerCase().includes("indexed");
       setNotice(
-        body.total === 0
+        stoppedAtGraphLimit || graphWorks.length + addedCount >= MAX_GRAPH_WORKS
+          ? `Graph reached the ${MAX_GRAPH_WORKS}-work limit. Further neighborhood expansion is stopped for this search.`
+          : body.total === 0
           ? indexedScope
             ? `No ${relationName} were found in this indexed release. Relationships outside the release are not represented.`
             : `${body.source} returned no ${relationName} for this work; provider coverage may be incomplete.`
@@ -860,7 +876,7 @@ export default function Home() {
       typeof snapshot.query !== "string" || snapshot.query.length > 240 ||
       !savedResponse || typeof savedResponse !== "object" || Array.isArray(savedResponse) ||
       !Array.isArray((savedResponse as Record<string, unknown>).works) ||
-      ((savedResponse as Record<string, unknown>).works as unknown[]).length > 500 ||
+      ((savedResponse as Record<string, unknown>).works as unknown[]).length > MAX_GRAPH_WORKS ||
       !savedFilters || typeof savedFilters !== "object" || Array.isArray(savedFilters)
     ) {
       setWorkspaceMessage("This saved session is invalid or exceeds the restore limits.");
@@ -1661,6 +1677,12 @@ export default function Home() {
                     aria-label="Expand citation network"
                   >
                     <div className="detail-label">EXPAND CITATION NETWORK</div>
+                    {graphWorks.length >= MAX_GRAPH_WORKS ? (
+                      <p role="status">
+                        This search graph reached the {MAX_GRAPH_WORKS}-work limit.
+                        Further neighborhood expansion is stopped for this search.
+                      </p>
+                    ) : null}
                     <div className="expansion-actions">
                       {(["references", "citations"] as const).map(
                         (direction) => {
@@ -1691,6 +1713,7 @@ export default function Home() {
                                 type="button"
                                 disabled={
                                   expanding !== null ||
+                                  graphWorks.length >= MAX_GRAPH_WORKS ||
                                   relationshipLookupUnavailable ||
                                   (direction === "references" &&
                                     referenceCount === 0) ||
@@ -1704,12 +1727,18 @@ export default function Home() {
                                   <LoaderCircle className="spin" size={13} />
                                 ) : null}
                                 {info
-                                  ? capReached
-                                    ? `Offset limit reached · ${info.loaded} returned`
-                                    : `${hasMore ? "Load more" : "Loaded"} ${direction === "references" ? "references" : "citing works"} · ${info.loaded} of ${info.total}`
+                                  ? graphWorks.length >= MAX_GRAPH_WORKS
+                                    ? `Graph limit reached · ${MAX_GRAPH_WORKS} works`
+                                    : capReached
+                                      ? `Offset limit reached · ${info.loaded} returned`
+                                      : `${hasMore ? "Load more" : "Loaded"} ${direction === "references" ? "references" : "citing works"} · ${info.loaded} of ${info.total}`
                                   : direction === "references"
-                                    ? `Expand references · ${referenceCount} reported`
-                                    : "Expand citing works"}
+                                    ? graphWorks.length >= MAX_GRAPH_WORKS
+                                      ? `Graph limit reached · ${MAX_GRAPH_WORKS} works`
+                                      : `Expand references · ${referenceCount} reported`
+                                    : graphWorks.length >= MAX_GRAPH_WORKS
+                                      ? `Graph limit reached · ${MAX_GRAPH_WORKS} works`
+                                      : "Expand citing works"}
                               </button>
                               {expanding === key ? (
                                 <button
