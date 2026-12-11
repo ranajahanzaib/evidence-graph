@@ -365,7 +365,11 @@ test("search sends a references expansion request for the selected work", async 
     });
   });
   await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  const relationshipResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/relationships",
+  );
   await page.getByRole("button", { name: /Expand references/ }).click();
+  await relationshipResponse;
   await expect.poll(() => requestedUrls.length).toBe(1);
   expect(requestedUrls).toHaveLength(1);
   const requestedUrl = new URL(requestedUrls[0]);
@@ -391,9 +395,14 @@ test("indexed relationship page counts and ordering are shown distinctly", async
     }),
   }));
   await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
+  const relationshipResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/relationships",
+  );
   await page.getByRole("button", { name: /Expand references/ }).click();
+  const receivedResponse = await relationshipResponse;
+  expect(receivedResponse.status()).toBe(200);
   const pageMetadata = page.locator(".expansion-action p").filter({ hasText: "Indexed page:" });
-  console.log("relationship expansion debug", await page.locator(".expansion-action").allInnerTexts(), await page.getByRole("alert").allTextContents());
+  console.log("relationship expansion state", page.url(), (await page.locator("body").innerText()).slice(0, 1200));
   await expect(pageMetadata).toContainText(
     /Indexed page:\s*1 work returned from 8 available relationships\. Selection order: ascending work ID\./,
   );
