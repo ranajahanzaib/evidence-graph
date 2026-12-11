@@ -12,6 +12,9 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from evidencegraph_pipeline.citation_retrieval_evaluation import (
+    evaluate_citation_retrieval,
+)
 from evidencegraph_pipeline.embeddings import (
     generate_specter2_embeddings,
     publish_embeddings,
@@ -235,6 +238,40 @@ def evaluate_semantic_retrieval_run(
     for k in report["configuration"]["ks"]:
         console.print(
             f"@{k}: precision={precision[str(k)]['value']}; "
+            f"recall={metrics['recall_at_k'][str(k)]['value']}; "
+            f"nDCG={metrics['ndcg_at_k'][str(k)]['value']}"
+        )
+    console.print(f"Evaluation report: {output}")
+
+
+@app.command("evaluate-citation-retrieval")
+def evaluate_citation_retrieval_run(
+    rankings: Path = typer.Option(
+        ..., "--rankings", exists=True, dir_okay=False,
+        help="Versioned directed citation retrieval run JSONL file.",
+    ),
+    judgments: Path = typer.Option(
+        ..., "--judgments", exists=True, dir_okay=False,
+        help="Versioned reviewed directed citation judgment JSONL file.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned evaluation report."
+    ),
+    ks: str = typer.Option("1,5,10", "--ks", help="Comma-separated cutoff ranks from 1 through 1000."),
+) -> None:
+    try:
+        report = evaluate_citation_retrieval(rankings, judgments, output, ks=parse_ks(ks))
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Citation retrieval evaluation failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    metrics = report["metrics"]
+    console.print(
+        f"Evaluation {report['evaluation_id']}; queries: {metrics['query_count']}; "
+        f"MRR: {metrics['mean_reciprocal_rank']['value']}"
+    )
+    for k in report["configuration"]["ks"]:
+        console.print(
+            f"@{k}: precision={metrics['precision_at_k'][str(k)]['value']}; "
             f"recall={metrics['recall_at_k'][str(k)]['value']}; "
             f"nDCG={metrics['ndcg_at_k'][str(k)]['value']}"
         )
