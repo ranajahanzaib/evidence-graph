@@ -393,6 +393,7 @@ test("indexed relationship page counts and ordering are shown distinctly", async
   await loadWorkspace(page, undefined, [works[1], works[0], works[2], works[3]]);
   await page.getByRole("button", { name: /Expand references/ }).click();
   const pageMetadata = page.locator(".expansion-action p").filter({ hasText: "Indexed page:" });
+  console.log("relationship expansion debug", await page.locator(".expansion-action").allInnerTexts(), await page.getByRole("alert").allTextContents());
   await expect(pageMetadata).toContainText(
     /Indexed page:\s*1 work returned from 8 available relationships\. Selection order: ascending work ID\./,
   );
