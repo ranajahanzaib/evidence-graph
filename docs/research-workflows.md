@@ -70,6 +70,51 @@ denominators. Metrics cover only the supplied reviewed pairs and records; they
 do not estimate corpus-wide quality. The evaluator does not create labels or
 claim results for retrieval or discovery workflows.
 
+## Evaluate semantic retrieval against reviewed judgments
+
+The offline `evaluate-semantic-retrieval` command compares caller-supplied
+semantic rankings with graded, reviewed relevance judgments. The two JSONL
+files start with versioned manifests. Run rows contain a query ID, query text,
+and ordered work IDs; judgment rows contain the same query ID and work IDs
+with relevance grades from 0 (not relevant) through 3 (high). Both manifests
+must identify the same dataset release. The retrieval manifest records the
+retrieval method, embedding-space digest, configuration, retrieval timestamp,
+and license note. The judgment manifest records its review method, source
+release, retrieval and review timestamps, and license note. Include source IDs
+for judgments when available.
+
+The following records are schema examples only; replace every placeholder
+with caller-owned data and truthful provenance before running an evaluation.
+
+```json
+{"record_type":"manifest","schema_version":1,"run_id":"example-run","dataset_release_id":"release-id","retrieval_method":"semantic_exact","embedding_space_id":"64-character-lowercase-sha256","retrieval_config":{"metric":"cosine","limit":10},"retrieved_at":"2026-01-01T00:00:00Z","license_note":"license identifier or note"}
+{"record_type":"query","query_id":"query-1","query_text":"example query","work_ids":["provider::work-id-1","provider::work-id-2"]}
+```
+
+```json
+{"record_type":"manifest","schema_version":1,"judgment_set_id":"review-set-id","dataset_release_id":"release-id","review_method":"describe the review method","retrieved_at":"2026-01-01T00:00:00Z","reviewed_at":"2026-01-02T00:00:00Z","license_note":"license identifier or note"}
+{"record_type":"query_judgments","query_id":"query-1","judgments":[{"work_id":"provider::work-id-1","relevance":3,"source_ids":["review-source-id"]},{"work_id":"provider::work-id-2","relevance":0}]}
+```
+
+Run the evaluator with selected cutoff ranks:
+
+```bash
+uv run --project pipelines evidencegraph-pipeline evaluate-semantic-retrieval \
+  --rankings data/evaluation/rankings.jsonl \
+  --judgments data/evaluation/reviewed-relevance.jsonl \
+  --ks 1,5,10 \
+  --output data/evaluation/semantic-retrieval-report.json
+```
+
+The report records input hashes, run and review provenance, configuration,
+evaluator version, deterministic evaluation ID, and metric denominators.
+Precision@K uses K as its per-query denominator, including unfilled positions;
+Recall@K and nDCG@K omit queries without positive judgments and report that
+denominator. MRR uses every supplied query. Unjudged retrieved works count as
+zero relevance. The report is immutable at its output path. Results describe
+only the supplied queries, rankings, judgments, and release. They do not
+estimate corpus-wide retrieval quality or evaluate citation retrieval.
+
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,
 or citation count never creates an edge. Missing edges describe the loaded or
