@@ -45,6 +45,8 @@ judgment coverage among returned results at each K, separately from relevance
 metrics. Both retrieval commands can accept a caller-maintained training work
 ID inventory and report exact query and returned-work overlap; absent inventory
 is recorded as not assessed.
+Both retrieval evaluators can optionally include per-query metrics with
+`--include-per-query`; aggregate-only output remains the default.
 
 Directed citation-neighbor retrieval can be evaluated offline against
 caller-maintained reviewed edge labels. The run and judgment manifests must

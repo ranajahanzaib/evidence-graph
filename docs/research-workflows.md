@@ -104,6 +104,7 @@ uv run --project pipelines evidencegraph-pipeline evaluate-semantic-retrieval \
   --judgments data/evaluation/reviewed-relevance.jsonl \
   --training-works data/evaluation/training-work-ids.jsonl \
   --ks 1,5,10 \
+  --include-per-query \
   --output data/evaluation/semantic-retrieval-report.json
 ```
 
@@ -118,6 +119,13 @@ estimate corpus-wide retrieval quality. `judgment_coverage_at_k` reports the
 pooled number of returned work IDs with explicit labels divided by the number
 of work IDs actually returned at K. It is unknown when no IDs were returned;
 it describes label completeness, not relevance quality.
+
+Add `--include-per-query` to include the same MRR, Precision@K, Recall@K,
+nDCG@K, and judgment-coverage measures by sorted query ID. Recall and nDCG are
+null for a query with no positive judgments; judgment coverage is null when no
+results were returned. Per-query numerator and denominator fields reconcile
+with the aggregate report. This option adds several metric records per query
+and selected K, so omit it when only aggregate values are needed.
 
 Both retrieval evaluators accept an optional `--training-works` inventory to
 compare exact canonical work IDs. Run query rows may include `query_work_id`;
@@ -171,6 +179,7 @@ uv run --project pipelines evidencegraph-pipeline evaluate-citation-retrieval \
   --judgments data/evaluation/reviewed-citation-edges.jsonl \
   --training-works data/evaluation/training-work-ids.jsonl \
   --ks 1,5,10 \
+  --include-per-query \
   --output data/evaluation/citation-retrieval-report.json
 ```
 
@@ -185,6 +194,12 @@ over all IDs actually returned at K; it is unknown when none were returned and
 does not measure retrieval quality. Without `--training-works`, training/test
 overlap is not assessed; with an inventory, only exact work-ID overlap is
 measured as described above.
+
+Add `--include-per-query` to include the MRR, Precision@K, Recall@K, nDCG@K,
+and judgment-coverage breakdown by sorted query ID. Undefined recall/nDCG and
+coverage with no returned neighbors remain null. The option adds per-query
+details for every selected K and is omitted by default to keep aggregate
+reports compact.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,
