@@ -231,8 +231,10 @@ when the selected visualization is an SVG. The text map is excluded from image
 export because its labels are derived from abstract text. PNG exports include a
 provenance sidecar, and SVG files carry provenance metadata.
 
-Graph metrics are calculated on the client from the loaded indexed graph and
-show the release, scope, and calculation time. Citation age is citing
+Graph metrics are calculated in a dedicated browser worker from the loaded
+indexed graph and show the release, scope, and calculation time. Changing the
+scope or leaving the metrics view terminates the pending calculation. Citation
+age is citing
 publication year minus cited publication year and is reported only for edges
 with both years; negative values are counted as chronology anomalies. PageRank
 uses directed unweighted edges, damping 0.85, uniform dangling-node handling,

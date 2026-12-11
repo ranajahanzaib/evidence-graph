@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import openAlexFixture from "./fixtures/openalex-works.json";
 import { deriveCitationRelationshipMetrics } from "../src/app/relationship-metrics";
+import { deriveGraphAnalytics } from "../src/app/graph-analytics";
 
 const works = openAlexFixture.records;
 
@@ -61,6 +62,7 @@ async function loadWorkspace(
     contexts: [],
   },
   searchWorks = works,
+  datasetReleaseId: string | null = null,
 ) {
   await page.route("**/api/search**", async (route) =>
     route.fulfill({
@@ -69,7 +71,7 @@ async function loadWorkspace(
       body: JSON.stringify({
         source: openAlexFixture.provenance.source,
         retrievedAt: openAlexFixture.provenance.retrievedAt,
-        datasetReleaseId: null,
+        datasetReleaseId,
         total: searchWorks.length,
         works: searchWorks,
       }),
@@ -96,6 +98,41 @@ async function loadWorkspace(
     }).first(),
   ).toBeVisible();
 }
+
+test("graph metrics are calculated in a worker and match the loaded scope", async ({ page }) => {
+  await loadWorkspace(page, undefined, works, "fixture-release");
+  const expected = deriveGraphAnalytics(works);
+  await page
+    .getByRole("group", { name: "Research visualizations" })
+    .getByRole("button", { name: "Graph metrics", exact: true })
+    .click();
+
+  await expect(page.getByRole("heading", { name: "Indexed graph metrics" })).toBeVisible();
+  await expect(page.locator(".graph-analytics-cards article").first().locator("strong"))
+    .toHaveText(String(expected.nodeCount));
+  await expect(page.locator(".graph-analytics-cards article").nth(1).locator("strong"))
+    .toHaveText(String(expected.edgeCount));
+});
+
+test("graph metrics show an unavailable state when the worker cannot start", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Worker", {
+      configurable: true,
+      value: class {
+        constructor() {
+          throw new Error("worker disabled for test");
+        }
+      },
+    });
+  });
+  await loadWorkspace(page, undefined, works, "fixture-release");
+  await page
+    .getByRole("group", { name: "Research visualizations" })
+    .getByRole("button", { name: "Graph metrics", exact: true })
+    .click();
+
+  await expect(page.getByText("Graph metrics are unavailable because the calculation worker could not start.")).toBeVisible();
+});
 
 async function interceptPendingRelationshipExpansion(page: Page) {
   let requestStarted!: () => void;
