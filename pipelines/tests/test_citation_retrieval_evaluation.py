@@ -120,6 +120,11 @@ def test_metrics_preserve_direction_provenance_and_denominators(tmp_path):
     assert report["metrics"]["ndcg_at_k"]["2"]["value"] == pytest.approx(
         1 / (2 * 1.584962500721156)
     )
+    assert report["metrics"]["judgment_coverage_at_k"]["2"] == {
+        "value": round(2 / 3, 12),
+        "judged_result_count": 2,
+        "returned_result_count": 3,
+    }
     assert report["judgment_source_ids"]["q1"]["work-a"] == ["openalex-edge-1"]
     assert report["ranking_file_sha256"]
     assert report["judgment_file_sha256"]

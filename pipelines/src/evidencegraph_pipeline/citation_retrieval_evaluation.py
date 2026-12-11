@@ -249,6 +249,7 @@ def evaluate_citation_retrieval(
             "averaging": "macro mean across queries",
             "unjudged_results": "treated as no observed citation edge",
             "precision_denominator": "requested K, including unfilled result positions",
+            "judgment_coverage_denominator": "returned result IDs at K, excluding unfilled positions",
             "relevance_grades": {
                 "0": "no reviewed directed citation edge",
                 "1": "reviewed directed citation edge",
@@ -258,6 +259,7 @@ def evaluate_citation_retrieval(
         "limitations": [
             "Metrics apply only to supplied queries, rankings, reviewed edges, direction, and dataset release.",
             "Unjudged retrieved works are treated as no observed edge; incomplete judgments can bias the results.",
+            "Judgment coverage measures how many returned work IDs have labels; it does not measure retrieval quality.",
             "Recall and nDCG exclude queries with no positive judgments and report their denominator explicitly.",
             "The evaluator does not infer reverse citation edges or assess training/test overlap.",
         ],

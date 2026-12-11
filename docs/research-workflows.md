@@ -113,7 +113,10 @@ Recall@K and nDCG@K omit queries without positive judgments and report that
 denominator. MRR uses every supplied query. Unjudged retrieved works count as
 zero relevance. The report is immutable at its output path. Results describe
 only the supplied queries, rankings, judgments, and release; they do not
-estimate corpus-wide retrieval quality.
+estimate corpus-wide retrieval quality. `judgment_coverage_at_k` reports the
+pooled number of returned work IDs with explicit labels divided by the number
+of work IDs actually returned at K. It is unknown when no IDs were returned;
+it describes label completeness, not relevance quality.
 
 ## Evaluate directed citation retrieval against reviewed edges
 
@@ -158,7 +161,9 @@ uses K as its per-query denominator, including unfilled result positions.
 Recall@K and nDCG@K omit queries without positive edge labels and report that
 denominator; MRR uses every supplied query. Results apply only to the supplied
 rankings, reviewed edges, direction, and release. Incomplete labels can bias
-the metrics, and training/test overlap is not assessed.
+the metrics. `judgment_coverage_at_k` reports the pooled labeled returned IDs
+over all IDs actually returned at K; it is unknown when none were returned and
+does not measure retrieval quality. Training/test overlap is not assessed.
 
 Citation edges are directed **citing work → cited work** and come only from
 provider reference records. A text-map similarity, shared topic, author, venue,

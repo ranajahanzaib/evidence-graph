@@ -192,6 +192,7 @@ def calculate_retrieval_metrics(
         "precision_at_k": {},
         "recall_at_k": {},
         "ndcg_at_k": {},
+        "judgment_coverage_at_k": {},
     }
     reciprocal_rank_sum = 0.0
     for query_id, work_ids in rankings.items():
@@ -207,10 +208,13 @@ def calculate_retrieval_metrics(
     for k in selected_ks:
         precision_sum = recall_sum = ndcg_sum = 0.0
         recall_queries = ndcg_queries = 0
+        judged_result_count = returned_result_count = 0
         for query_id, work_ids in rankings.items():
             judged = judgments[query_id]
             top = work_ids[:k]
             hits = sum(judged.get(work_id, 0) > 0 for work_id in top)
+            judged_result_count += sum(work_id in judged for work_id in top)
+            returned_result_count += len(top)
             precision_sum += hits / k
             relevant_grades = [grade for grade in judged.values() if grade > 0]
             if relevant_grades:
@@ -228,6 +232,15 @@ def calculate_retrieval_metrics(
         }
         metrics["recall_at_k"][str(k)] = _mean_metric(recall_sum, recall_queries)
         metrics["ndcg_at_k"][str(k)] = _mean_metric(ndcg_sum, ndcg_queries)
+        metrics["judgment_coverage_at_k"][str(k)] = {
+            "value": (
+                round(judged_result_count / returned_result_count, 12)
+                if returned_result_count
+                else None
+            ),
+            "judged_result_count": judged_result_count,
+            "returned_result_count": returned_result_count,
+        }
     return metrics
 
 
@@ -293,12 +306,14 @@ def evaluate_semantic_retrieval(
             "averaging": "macro mean across queries",
             "unjudged_results": "treated as zero relevance",
             "precision_denominator": "requested K, including unfilled result positions",
+            "judgment_coverage_denominator": "returned result IDs at K, excluding unfilled positions",
             "relevance_grades": {"0": "not relevant", "1": "low", "2": "medium", "3": "high"},
         },
         "metrics": metrics,
         "limitations": [
             "Metrics apply only to supplied queries, rankings, judgments, and dataset release; they are not corpus-wide estimates.",
             "Unjudged retrieved works are treated as zero relevance; incomplete judgments can bias the results.",
+            "Judgment coverage measures how many returned work IDs have labels; it does not measure relevance quality.",
             "Recall and nDCG exclude queries with no positive relevance judgments and report their denominator explicitly.",
             "The evaluator does not assess training/test overlap or claim results for citation retrieval or discovery candidates.",
         ],
