@@ -15,6 +15,9 @@ from rich.table import Table
 from evidencegraph_pipeline.citation_retrieval_evaluation import (
     evaluate_citation_retrieval,
 )
+from evidencegraph_pipeline.discovery_candidate_distances import (
+    assess_discovery_candidate_distances,
+)
 from evidencegraph_pipeline.discovery_candidate_evaluation import (
     evaluate_discovery_candidates,
 )
@@ -380,6 +383,39 @@ def evaluate_discovery_candidates_run(
         console.print(
             f"Candidate evidence records included: {len(report['candidate_details'])}"
         )
+    console.print(f"Evaluation report: {output}")
+
+
+@app.command("assess-discovery-candidate-distances")
+def assess_discovery_candidate_distances_run(
+    candidates: Path = typer.Option(
+        ...,
+        "--candidates",
+        exists=True,
+        dir_okay=False,
+        help="Versioned candidate-pair JSONL file with a declared graph scope.",
+    ),
+    edges: Path = typer.Option(
+        ..., "--edges", exists=True, dir_okay=False,
+        help="Versioned directed citation edge JSONL file.",
+    ),
+    output: Path = typer.Option(
+        ..., "--output", "-o", help="New path for the versioned distance report."
+    ),
+    max_depth: int = typer.Option(6, min=1, max=32),
+) -> None:
+    try:
+        report = assess_discovery_candidate_distances(
+            candidates, edges, output, max_depth=max_depth
+        )
+    except (ValueError, TypeError, FileExistsError, OSError) as error:
+        console.print(f"[red]Candidate distance assessment failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print(
+        f"Evaluation {report['evaluation_id']}; candidates: "
+        f"{report['summary']['candidate_count']}; graph distance statuses: "
+        f"{report['summary']['graph_distance_status']}"
+    )
     console.print(f"Evaluation report: {output}")
 
 

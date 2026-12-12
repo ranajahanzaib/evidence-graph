@@ -65,6 +65,13 @@ for the schema, command, and limitations. Pass `--include-candidate-details`
 to include validated candidate evidence records in deterministic ID order;
 aggregate-only output remains the default.
 
+Use `assess-discovery-candidate-distances` to calculate bounded directed
+citation paths for supplied candidate pairs against a versioned edge export.
+Its report distinguishes paths found within the bound, searches that reach the
+bound, complete indexed graphs with no reachable path, and insufficient
+coverage. See the [candidate distance workflow](../docs/research-workflows.md#assess-citation-distance-for-candidate-pairs)
+for input schemas and status limitations.
+
 Directed graph exports can be checked against caller-reviewed adjacency and
 bounded-path expectations with `evaluate-graph-structure`. Its report records
 release and direction provenance, input hashes, duplicate and self-edge
