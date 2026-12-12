@@ -361,7 +361,8 @@ supported by the actual release and review evidence.
 uv run --project pipelines evidencegraph-pipeline evaluate-graph-structure \
   --edges data/evaluation/citation-edges.jsonl \
   --expectations data/evaluation/reviewed-graph-expectations.jsonl \
-  --output data/evaluation/graph-structure-report.json
+  --output data/evaluation/graph-structure-report.json \
+  --fail-on-mismatch
 ```
 
 Reports include both input hashes, deterministic evaluation ID, release and
@@ -374,6 +375,12 @@ supplied graph and depth. Not-assessed and insufficient-coverage path
 expectations remain visible and are excluded from path accuracy denominators.
 No citation is inferred from semantic similarity, and the report does not
 establish corpus-wide graph completeness.
+
+`--fail-on-mismatch` is optional and leaves the default command behavior
+unchanged. When enabled, the command writes and prints the report, then exits
+with status 1 if any adjacency expectation or assessed path expectation does
+not match. Not-assessed and insufficient-coverage paths remain excluded from
+the path denominator and do not cause strict mode to fail.
 
 ## Analytics and discovery
 

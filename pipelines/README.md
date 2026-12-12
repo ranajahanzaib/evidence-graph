@@ -70,7 +70,8 @@ bounded-path expectations with `evaluate-graph-structure`. Its report records
 release and direction provenance, input hashes, duplicate and self-edge
 counts, out-of-scope edges, and explicit expectation denominators. See the
 [graph structure evaluation workflow](../docs/research-workflows.md#validate-directed-graph-structure-against-reviewed-expectations)
-for schemas and scope limitations.
+for schemas and scope limitations. Pass `--fail-on-mismatch` to return a
+nonzero status after writing the report when an assessed expectation fails.
 
 ## Generate and publish SPECTER2 embeddings
 
