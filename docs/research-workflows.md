@@ -328,6 +328,43 @@ apply only to the indexed graph and search limit recorded by the caller.
 Reviewed candidates remain exploratory and do not establish neglected,
 replicated, or absent science.
 
+### Assess citation distance for candidate pairs
+
+The offline `assess-discovery-candidate-distances` command computes shortest
+directed paths for caller-supplied candidate pairs in a versioned edge export.
+Candidate and edge manifests must agree on source release IDs and citation
+direction. The candidate manifest also declares `scope_work_ids` and
+`graph_complete`; set the latter to true only when the edge artifact contains
+the complete directed graph for that declared scope.
+
+```json
+{"record_type":"manifest","schema_version":1,"dataset_id":"candidate-pairs-id","source_release_ids":["release-id"],"citation_direction":"references","retrieved_at":"2026-01-01T00:00:00Z","license_note":"license identifier or note","scope_work_ids":["provider::work-id-1","provider::work-id-2"],"graph_complete":false}
+{"record_type":"candidate","candidate_id":"candidate-1","source_work_id":"provider::work-id-1","target_work_id":"provider::work-id-2","source_ids":["provider::candidate-source-id"]}
+```
+
+Edge JSONL uses the versioned manifest and `source_work_id`,
+`target_work_id`, and `source_ids` records from the graph structure workflow.
+Run the assessment with an optional maximum depth from 1 through 32 (default
+6):
+
+```bash
+uv run --project pipelines evidencegraph-pipeline assess-discovery-candidate-distances \
+  --candidates data/evaluation/discovery-pairs.jsonl \
+  --edges data/evaluation/citation-edges.jsonl \
+  --max-depth 6 \
+  --output data/evaluation/discovery-distances.json
+```
+
+The report sorts candidates by ID and records the input hashes, source and
+license provenance, configured depth, shortest paths found within the bound,
+and status counts. `no_path_within_limit` means the search reached its depth
+bound; a longer path may exist. `no_path_in_indexed_graph` is emitted only for
+a declared complete graph when the reachable component is exhausted before
+the bound. A missing path in an incomplete graph, or an endpoint outside the
+declared scope, remains `insufficient_coverage`, including when the bounded
+search reaches its depth limit. These statuses describe only the supplied
+directed edge artifact; semantic similarity never creates a citation.
+
 ### Validate directed graph structure against reviewed expectations
 
 The offline `evaluate-graph-structure` command compares a caller-supplied,
