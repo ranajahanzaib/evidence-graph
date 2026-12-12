@@ -355,9 +355,18 @@ def evaluate_discovery_candidates_run(
     output: Path = typer.Option(
         ..., "--output", "-o", help="New path for the versioned evaluation report."
     ),
+    include_candidate_details: bool = typer.Option(
+        False,
+        "--include-candidate-details",
+        help="Include each validated candidate's source and review evidence in the report.",
+    ),
 ) -> None:
     try:
-        report = evaluate_discovery_candidates(candidates, output)
+        report = evaluate_discovery_candidates(
+            candidates,
+            output,
+            include_candidate_details=include_candidate_details,
+        )
     except (ValueError, TypeError, FileExistsError, OSError) as error:
         console.print(f"[red]Discovery candidate evaluation failed:[/red] {error}")
         raise typer.Exit(code=1) from error
@@ -367,6 +376,10 @@ def evaluate_discovery_candidates_run(
         f"unknown duplicate labels: {summary['duplicate_status'].get('unknown', 0)}; "
         f"unknown topical labels: {summary['topical_relation'].get('unknown', 0)}"
     )
+    if include_candidate_details:
+        console.print(
+            f"Candidate evidence records included: {len(report['candidate_details'])}"
+        )
     console.print(f"Evaluation report: {output}")
 
 

@@ -313,9 +313,16 @@ uv run --project pipelines evidencegraph-pipeline evaluate-discovery-candidates 
   --output data/evaluation/discovery-candidate-report.json
 ```
 
+Add `--include-candidate-details` to place the validated per-candidate work
+IDs, source IDs, semantic method and score, graph distance and coverage,
+duplicate and topical labels, reviewer, review timestamp, and evidence
+references into the report. Records are sorted by candidate ID. Detailed
+reports are larger; aggregate-only output remains the default. The option is
+recorded in the report configuration and changes its evaluation ID.
+
 The report includes the candidate file hash, deterministic evaluation ID,
 label counts, and duplicate/topical-label counts grouped by coverage and graph
-distance state. The evaluator does not generate candidates, validate semantic
+distance state. The evaluator does not generate candidates, calibrate semantic
 scores, or estimate corpus-wide retrieval quality. Graph-distance statuses
 apply only to the indexed graph and search limit recorded by the caller.
 Reviewed candidates remain exploratory and do not establish neglected,

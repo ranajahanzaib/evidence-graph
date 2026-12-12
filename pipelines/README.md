@@ -61,7 +61,9 @@ Reviewed semantic-citation candidate pairs can be summarized with
 `evaluate-discovery-candidates`. The report retains provenance and input hash,
 and keeps unknown or insufficient-coverage labels explicit. See the [candidate
 review workflow](../docs/research-workflows.md#review-semantic-citation-discovery-candidates)
-for the schema, command, and limitations.
+for the schema, command, and limitations. Pass `--include-candidate-details`
+to include validated candidate evidence records in deterministic ID order;
+aggregate-only output remains the default.
 
 Directed graph exports can be checked against caller-reviewed adjacency and
 bounded-path expectations with `evaluate-graph-structure`. Its report records
