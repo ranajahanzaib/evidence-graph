@@ -396,6 +396,11 @@ def evaluate_graph_structure_run(
     output: Path = typer.Option(
         ..., "--output", "-o", help="New path for the versioned evaluation report."
     ),
+    fail_on_mismatch: bool = typer.Option(
+        False,
+        "--fail-on-mismatch",
+        help="Exit with status 1 after writing the report when an assessed expectation fails.",
+    ),
 ) -> None:
     try:
         report = evaluate_graph_structure(edges, expectations, output)
@@ -410,6 +415,12 @@ def evaluate_graph_structure_run(
         f"out-of-scope edges: {metrics['out_of_scope_edge_count']}"
     )
     console.print(f"Evaluation report: {output}")
+    if fail_on_mismatch and (
+        metrics["adjacency"]["matched"] < metrics["adjacency"]["denominator"]
+        or metrics["paths"]["matched"] < metrics["paths"]["denominator"]
+    ):
+        console.print("[red]Graph structure evaluation found expectation mismatches.[/red]")
+        raise typer.Exit(code=1)
 
 
 @app.command("metadata-lookup")
